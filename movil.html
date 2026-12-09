@@ -1,0 +1,689 @@
+<!DOCTYPE html>
+<!-- Tomar medidas con el móvil (06-12-2026, Valentín: opción 2, «a través de la carpeta común de la nube»).
+     Funciona sin internet: las obras se guardan en el propio móvil. «Enviar al ordenador» crea un archivo
+     .json y abre el menú de compartir del móvil para guardarlo en la carpeta «Obras del móvil» de la nube
+     (Google Drive, OneDrive…). El programa del ordenador las recoge solo y las pone en «Presupuestos guardados».
+     Los datos de los tipos salen de «movil_datos.json» (lo da el programa o herramientas/crear_pagina_movil.py). -->
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f5c400">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Medidas Polco">
+<link rel="manifest" href="movil_manifest.json">
+<link rel="icon" href="icono_polco_180.png">
+<!-- icono cuadrado con fondo blanco: el iPhone pone negro lo transparente y deforma lo que no es cuadrado (07-12-2026) -->
+<link rel="apple-touch-icon" href="icono_polco_180.png">
+<title>Medidas Polco</title>
+<style>
+  :root { --amarillo:#f5c400; --fondo:#f1f4f8; --borde:#d8dfe8; --texto:#1f2a37; --suave:#6b7685; --verde:#1f8a5b; --rojo:#c0392b; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:17px/1.4 -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--texto); background:var(--fondo);
+         padding-bottom:calc(90px + env(safe-area-inset-bottom)); }
+  header { background:var(--amarillo); padding:calc(10px + env(safe-area-inset-top)) 14px 10px; display:flex; align-items:center; gap:10px;
+           position:sticky; top:0; z-index:5; box-shadow:0 1px 4px #0002; }
+  header img { height:34px; }
+  header h1 { font-size:19px; margin:0; flex:1; }
+  header button { background:#fff8; border:0; font-size:16px; padding:8px 12px; border-radius:10px; }
+  header button.activo { background:var(--texto); color:#fff; }
+  main { padding:12px; max-width:640px; margin:0 auto; }
+  .tarjeta { background:#fff; border:1px solid var(--borde); border-radius:14px; padding:14px; margin-bottom:12px; }
+  label { display:block; font-size:14px; color:var(--suave); margin:10px 0 4px; }
+  input, select, textarea { width:100%; font:inherit; padding:11px 12px; border:1px solid var(--borde); border-radius:10px; background:#fff; color:var(--texto); }
+  textarea { min-height:70px; }
+  input.num { font-size:22px; font-weight:600; text-align:center; }
+  .fila { display:flex; gap:10px; } .fila > * { flex:1; min-width:0; }
+  button { font:inherit; cursor:pointer; }
+  .boton { display:block; width:100%; padding:14px; border:0; border-radius:12px; background:var(--texto); color:#fff; font-weight:600; margin-top:10px; }
+  .boton.amarillo { background:var(--amarillo); color:var(--texto); }
+  .boton.verde { background:var(--verde); }
+  .boton.claro { background:#fff; color:var(--texto); border:1px solid var(--borde); }
+  .boton.rojo { background:#fff; color:var(--rojo); border:1px solid var(--rojo); }
+  .gris { color:var(--suave); font-size:14px; }
+  .obra { display:flex; align-items:center; gap:10px; }
+  .obra .info { flex:1; min-width:0; }
+  .obra b { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .marca { font-size:12px; padding:3px 8px; border-radius:20px; background:#eef2f6; color:var(--suave); white-space:nowrap; }
+  .marca.enviada { background:#e3f4ec; color:var(--verde); }
+  .marca.cambiada { background:#fff4cc; color:#8a6d00; }
+  .hueco { display:flex; gap:10px; align-items:center; border-top:1px solid var(--borde); padding:10px 0; }
+  .hueco:first-of-type { border-top:0; }
+  .hueco .n { width:30px; height:30px; border-radius:50%; background:var(--amarillo); display:grid; place-items:center; font-weight:700; flex:none; }
+  .hueco .info { flex:1; min-width:0; }
+  .medida { font-size:20px; font-weight:700; }
+  .cats { display:flex; flex-wrap:wrap; gap:6px; }
+  .cats button { border:1px solid var(--borde); background:#fff; border-radius:20px; padding:8px 12px; font-size:15px; }
+  .cats button.activa { background:var(--amarillo); border-color:var(--amarillo); font-weight:600; }
+  .abajo { position:fixed; left:0; right:0; bottom:0; background:#fffe; border-top:1px solid var(--borde);
+           padding:8px 12px calc(8px + env(safe-area-inset-bottom)); display:flex; gap:10px; z-index:5; }
+  .abajo .boton { margin:0; }
+  .aviso { background:#fff4cc; border-radius:12px; padding:12px; font-size:15px; margin-bottom:12px; }
+  .vacio { text-align:center; color:var(--suave); padding:30px 10px; }
+  h3.paso { margin:0 0 4px; font-size:17px; display:flex; align-items:center; gap:8px; }
+  h3.paso .n { width:26px; height:26px; border-radius:50%; background:var(--amarillo); display:grid; place-items:center; font-size:14px; flex:none; }
+  .anexo { border:1px solid var(--borde); border-radius:12px; padding:10px 12px; margin:10px 0; background:#f8fafc; }
+  .anexo-cab { display:flex; justify-content:space-between; align-items:center; }
+  .quitar { border:1px solid var(--rojo); color:var(--rojo); background:#fff; border-radius:8px; padding:5px 10px; font-size:14px; }
+  label.casilla { display:flex; align-items:center; gap:8px; color:var(--texto); font-size:16px; margin:10px 0 4px; }
+  label.casilla input { width:22px; height:22px; flex:none; }
+  .casillas { display:flex; flex-wrap:wrap; gap:0 16px; } .casillas label.casilla { margin:6px 0; }
+  .resultados { border:1px solid var(--borde); border-radius:10px; max-height:260px; overflow:auto; margin-top:4px; background:#fff; }
+  .resultados div { padding:10px 12px; border-top:1px solid var(--borde); font-size:15px; } .resultados div:first-child { border-top:0; }
+  .acc { display:flex; align-items:center; gap:8px; border-top:1px solid var(--borde); padding:8px 0; margin-top:6px; }
+  .acc .info { flex:1; min-width:0; font-size:15px; }
+  .acc input.num { width:80px; flex:none; font-size:18px; padding:8px; }
+  .obra .lado { display:flex; flex-direction:column; align-items:flex-end; gap:8px; }
+  .papelera { border:1px solid var(--borde); background:#fff; border-radius:10px; font-size:18px; padding:6px 10px; line-height:1; }
+  .tarjeta.dibujo { padding:8px; text-align:center; position:sticky; top:calc(56px + env(safe-area-inset-top)); z-index:3; box-shadow:0 2px 6px #0001; }
+  .num-tj { display:inline-grid; place-items:center; width:24px; height:24px; border-radius:50%; background:#34495e; color:#fff; font-size:13px; font-weight:700; }
+  .num-tj.no { background:#fff; color:#34495e; border:1px solid #34495e; }
+  .tarjeta.dibujo svg { max-width:100%; height:auto; max-height:28vh; }
+  .fotos { display:grid; grid-template-columns:repeat(2, 1fr); gap:10px; margin-top:8px; }
+  .foto { position:relative; }
+  .foto img { width:100%; aspect-ratio:4/3; object-fit:cover; border-radius:10px; background:#e8edf2; display:block; }
+  .foto input { margin-top:4px; font-size:14px; padding:7px 9px; }
+  .foto .quitar { position:absolute; top:6px; right:6px; background:#fffe; }
+  .visor { position:fixed; inset:0; background:#000e; z-index:20; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; color:#fff; padding:12px; }
+  .visor img { max-width:100%; max-height:80vh; border-radius:8px; }
+  .visor p { margin:0; } .visor span { color:#bbb; font-size:14px; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<header><img src="logo_polco_amarillo.png" alt=""><h1 id="titulo">Medidas Polco</h1><button id="b-dibujo" hidden>📐 Dibujo</button><button id="b-volver" hidden>‹ Volver</button></header>
+<main id="pantalla"></main>
+<div id="visor" class="visor" hidden><img alt=""><p></p><span>Toca para cerrar</span></div>
+<div class="abajo" id="abajo"></div>
+
+<!-- el dibujo, el mismo que el del ordenador (lo saca movil.dibujo_js de index.html; 07-12-2026) -->
+<script src="movil_dibujo.js"></script>
+<script>
+"use strict";
+const GUARDA = "polco_obras_movil", QUIEN = "polco_quien_mide", VER_DIBUJO = "polco_ver_dibujo";
+const verDibujo = () => localStorage.getItem(VER_DIBUJO) !== "no";
+let DATOS = null, obras = [], vista = {p: "lista"};
+let actual = null;  // el hueco que se dibuja (lo usa el dibujo del ordenador para enseñar los tapajuntas que no lleva)
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const CATEGORIAS = [  // las mismas del programa del ordenador: [clave, botón, clases, título, lleva cristal, lleva piezas]
+  ["ventanas", "🪟 Ventanas y puertas", ["ventana", "puerta", "corredera", "fijo", "vaivén"], "Ventana o puerta", true, true],
+  ["mosquiteras", "🦟 Mosquiteras", ["mosquitero"], "Mosquitera", false, false],
+  ["persianas", "Persianas", ["persiana"], "Persiana", false, false],
+  ["barandillas", "Barandillas", ["barandilla"], "Barandilla", true, false],
+  ["rejas", "Rejas", ["reja"], "Reja", false, false],
+  ["techos", "Techos", ["techo"], "Techo", true, false],
+  ["precercos", "Precercos", ["precerco"], "Precerco", false, false],
+  ["remates", "Remates y forros", ["remate"], "Remate o forro", false, false],
+  ["enmarcados", "Enmarcados de tubo", ["enmarcado"], "Enmarcado de tubo", false, false],
+  ["cristales", "Cristal", ["cristal"], "Cristal suelto (cambio o rotura)", true, false],  // 07-12-2026
+  ["herrajes", "Herrajes", ["herrajes"], "Herrajes sueltos", false, false],
+];
+// Orden de las series de Gustavo (07-12-2026), como en el programa del ordenador
+const SERIES_PREFERIDAS = ["AL14", "AL15", "ALB2", "AL7", "AL9", "AL16", "AL29", "AL13", "AL67RPT", "AL19RPT"];
+const ordenSeries = l => [...SERIES_PREFERIDAS.filter(x => l.includes(x)), ...l.filter(x => !SERIES_PREFERIDAS.includes(x))];
+const primerTipo = clases => { const ts = DATOS.tipos.filter(t => clases.includes(t.clase));
+  const s = ordenSeries([...new Set(ts.map(t => t.serie))])[0]; return ts.find(t => t.serie === s); };
+
+function guardar() { localStorage.setItem(GUARDA, JSON.stringify(obras)); }
+// Fotos de la obra (08-12-2026, Valentín: «en la app del movil tienes que crear foto para guardar fotos de la obra»).
+// Se guardan en el propio móvil (IndexedDB, reducidas a 1600 px) y van dentro del archivo al enviar la obra;
+// el ordenador las pone en «Fotos/<nº cliente>/», una carpeta por obra.
+let _bd = null;
+function bdFotos() {
+  if (_bd) return _bd;
+  _bd = new Promise((ok, mal) => {
+    const r = indexedDB.open("polco_fotos", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("fotos", {keyPath: "id"});
+    r.onsuccess = () => ok(r.result); r.onerror = () => mal(r.error);
+  });
+  return _bd;
+}
+async function fotoBD(modo, f) {
+  const bd = await bdFotos();
+  return new Promise((ok, mal) => {
+    const t = bd.transaction("fotos", modo === "leer" ? "readonly" : "readwrite").objectStore("fotos");
+    const r = modo === "leer" ? t.get(f) : modo === "borrar" ? t.delete(f) : t.put(f);
+    r.onsuccess = () => ok(r.result); r.onerror = () => mal(r.error);
+  });
+}
+async function reducirFoto(archivo) {  // JPEG de 1600 px como mucho (unos 300 KB)
+  const url = URL.createObjectURL(archivo);
+  try {
+    const img = await new Promise((ok, mal) => { const i = new Image(); i.onload = () => ok(i); i.onerror = mal; i.src = url; });
+    const k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement("canvas");
+    c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    return c.toDataURL("image/jpeg", 0.78);
+  } finally { URL.revokeObjectURL(url); }
+}
+async function borrarFotosDe(o) { for (const f of o.fotos || []) { try { await fotoBD("borrar", f.id); } catch {} } }
+function cargar() { try { obras = JSON.parse(localStorage.getItem(GUARDA) || "[]"); } catch { obras = []; } }
+const tipoDe = c => DATOS.tipos.find(t => t.codigo === c);
+const catDe = t => (t && CATEGORIAS.find(c => c[2].includes(t.clase))) || CATEGORIAS[0];
+function nombresMedidas(t) {
+  const n = {B: "Ancho (mm)", A: "Alto (mm)", A1: "Alto del fijo de arriba A1 (mm)", B1: "Ancho del fijo B1 (mm)", N: "Nº de hojas"};
+  if (t?.clase === "techo") Object.assign(n, {A: "Salida (mm)", B: "Ancho del frente (mm)"});
+  if (t?.clase === "barandilla") Object.assign(n, {B: "Largo (mm)", D: "Desnivel de la escalera (mm)", C: "Alto del panel de cojinete (mm)"});
+  if (t?.clase === "persiana") Object.assign(n, {A: "Alto con el cajón (mm)", B: "Ancho con las guías (mm)"});
+  if (t?.clase === "cristal") Object.assign(n, {A: "Alto del cristal (mm)", B: "Ancho del cristal (mm)"});
+  return n;
+}
+const medidasDe = t => t?.clase === "herrajes" ? [] : ["B", "A", ...(t ? t.medidas.filter(x => x !== "A" && x !== "B") : [])];
+function textoMedidas(h) {
+  const t = tipoDe(h.tipo), m = h.medidas || {};
+  if (t?.clase === "herrajes") { const n = (h.accesorios || []).length; return `${n} herraje${n === 1 ? "" : "s"}`; }
+  let s = `${m.B || "?"} × ${m.A || "?"}`;
+  for (const k of medidasDe(t).slice(2)) if (m[k]) s += ` · ${k} ${m[k]}`;
+  return s;
+}
+function fecha(iso) { const d = new Date(iso); return d.toLocaleDateString("es-ES") + " " + d.toLocaleTimeString("es-ES", {hour: "2-digit", minute: "2-digit"}); }
+const obraActual = () => obras.find(o => o.id === vista.id);
+
+function ir(p, extra = {}) { vista = {p, ...extra}; pintar(); window.scrollTo(0, 0); }
+
+function pintar() {
+  $("#b-volver").hidden = vista.p === "lista";
+  $("#b-dibujo").hidden = true;  // solo en el hueco (pintarHueco lo enseña)
+  if (!(localStorage.getItem(QUIEN) || "").trim()) return pintarBienvenida();
+  ({lista: pintarLista, obra: pintarObra, hueco: pintarHueco})[vista.p]();
+}
+
+// El nombre de quien mide se pide una vez, al abrir la app por primera vez, y se queda para siempre
+// (07-12-2026, Valentín: «que el nombre de quien toma las medidas se ponga cuando se instala la app. y que se quede para siempre»)
+function pintarBienvenida() {
+  $("#titulo").textContent = "Medidas Polco";
+  $("#b-volver").hidden = true;
+  $("#pantalla").innerHTML =
+    `<div class="tarjeta"><h3 style="margin:0 0 6px">👋 Bienvenido</h3>
+       <p class="gris" style="margin:0">Antes de empezar: ¿quién toma las medidas con este móvil? Se pone una sola vez y sale en cada presupuesto como «Hecha por».</p>
+       <label>Tu nombre</label><input id="quien" autocomplete="name" placeholder="Por ejemplo: Gustavo"></div>`;
+  $("#abajo").innerHTML = `<button class="boton amarillo" id="b-quien">✔ Guardar y empezar</button>`;
+  const listo = () => {
+    const n = $("#quien").value.trim();
+    if (!n) { alert("Escribe tu nombre."); $("#quien").focus(); return; }
+    localStorage.setItem(QUIEN, n);
+    try { navigator.storage?.persist?.(); } catch {}  // que el móvil no borre lo guardado
+    ir("lista");
+  };
+  $("#b-quien").onclick = listo;
+  $("#quien").onkeydown = e => { if (e.key === "Enter") listo(); };
+  setTimeout(() => $("#quien")?.focus(), 50);
+}
+
+function pintarLista() {
+  $("#titulo").textContent = "Medidas Polco";
+  const quien = localStorage.getItem(QUIEN) || "";
+  $("#pantalla").innerHTML =
+    `<p class="gris" style="margin:2px 4px 10px">Medidas de <b>${esc(quien)}</b> · <a href="#" id="b-cambiar-quien" style="color:var(--suave)">cambiar</a></p>` +
+    (obras.length ? obras.slice().sort((a, b) => b.creada.localeCompare(a.creada)).map(o => {
+      const marca = !o.enviada ? `<span class="marca">Sin enviar</span>` :
+        o.cambiada ? `<span class="marca cambiada">Cambiada: envíala otra vez</span>` : `<span class="marca enviada">✔ Enviada</span>`;
+      return `<div class="tarjeta obra" data-obra="${esc(o.id)}"><div class="info"><b>${esc(o.cliente.nombre || "Sin nombre")}</b>
+        <span class="gris">${esc(o.cliente.direccion || "")}${o.cliente.direccion ? " · " : ""}${o.huecos.length} trabajo${o.huecos.length === 1 ? "" : "s"}${o.fotos?.length ? ` · ${o.fotos.length} foto${o.fotos.length === 1 ? "" : "s"}` : ""} · ${fecha(o.creada)}</span></div><div class="lado">${marca}<button type="button" class="papelera" data-borrar="${esc(o.id)}" aria-label="Borrar esta obra">🗑</button></div></div>`;
+    }).join("") : `<div class="vacio">📏<br>Aún no hay obras en este móvil.<br>Pulsa «Obra nueva» para empezar.</div>`);
+  $("#abajo").innerHTML = `<button class="boton amarillo" id="b-nueva">＋ Obra nueva</button>`;
+  $("#b-cambiar-quien").onclick = e => {
+    e.preventDefault();
+    const n = prompt("¿Quién toma las medidas con este móvil?", quien);
+    if (n && n.trim()) { localStorage.setItem(QUIEN, n.trim()); pintar(); }
+  };
+  // borrar una obra desde la lista (07-12-2026, Valentín: «que se puedan eliminar … poner un boton»)
+  document.querySelectorAll("[data-borrar]").forEach(b => b.onclick = e => {
+    e.stopPropagation();
+    const o = obras.find(x => x.id === b.dataset.borrar); if (!o) return;
+    if (!confirm(`¿Borrar la obra «${o.cliente.nombre || "sin nombre"}» de este móvil?` +
+                 (o.enviada && !o.cambiada ? "" : "\n\nOJO: " + (o.enviada ? "tiene cambios que no has enviado." : "aún no la has enviado al ordenador.")))) return;
+    borrarFotosDe(o); obras = obras.filter(x => x !== o); guardar(); pintar();
+  });
+  $("#b-nueva").onclick = () => {
+    const o = {id: "m" + Date.now(), creada: new Date().toISOString(), cliente: {nombre: "", telefono: "", correo: "", direccion: ""},
+               notas: "", huecos: [], enviada: null};
+    obras.push(o); guardar(); ir("obra", {id: o.id});
+  };
+  document.querySelectorAll("[data-obra]").forEach(d => d.onclick = () => ir("obra", {id: d.dataset.obra}));
+}
+
+function pintarObra() {
+  const o = obraActual(); if (!o) return ir("lista");
+  $("#titulo").textContent = o.cliente.nombre || "Obra nueva";
+  $("#pantalla").innerHTML =
+    `<div class="tarjeta"><label style="margin-top:0">Cliente</label><input id="c-nombre" value="${esc(o.cliente.nombre)}" placeholder="Nombre y apellidos">
+      <label>Teléfono</label><input id="c-telefono" type="tel" value="${esc(o.cliente.telefono)}">
+      <label>Correo electrónico</label><input id="c-correo" type="email" inputmode="email" autocapitalize="off" autocomplete="email" value="${esc(o.cliente.correo || "")}" placeholder="para mandarle el presupuesto">
+      <label>Dirección de la obra</label><input id="c-direccion" value="${esc(o.cliente.direccion)}">
+      <label>Notas de la obra</label><textarea id="c-notas" placeholder="Lo que haya que recordar">${esc(o.notas)}</textarea></div>` +
+    `<div class="tarjeta"><b>Trabajos (${o.huecos.length})</b>` +
+    (o.huecos.length ? o.huecos.map((h, i) => {
+      const t = tipoDe(h.tipo);
+      return `<div class="hueco" data-hueco="${i}"><span class="n">${i + 1}</span><div class="info">
+        <span class="medida">${esc(textoMedidas(h))}</span>${h.cantidad > 1 ? ` <b>× ${h.cantidad}</b>` : ""}<br>
+        <span class="gris">${esc(t ? t.descripcion : h.tipo)} · ${esc(h.tipo)}${["cristal", "herrajes"].includes(t?.clase) ? "" : " · " + esc(h.color)}${h.ubicacion ? " · " + esc(h.ubicacion) : ""}</span>${extrasHueco(h) ? `<br><span class="gris">${esc(extrasHueco(h))}</span>` : ""}</div><span>›</span></div>`;
+    }).join("") : `<div class="vacio">Pulsa «Añadir trabajo» para meter la primera medida.</div>`) +
+    `<button class="boton amarillo" id="b-hueco">＋ Añadir trabajo</button></div>` +
+    `<div class="tarjeta"><b>📷 Fotos de la obra (${(o.fotos || []).length})</b><div class="fotos" id="fotos">` +
+    (o.fotos || []).map((f, i) => `<div class="foto"><img data-ver="${i}" alt=""><input data-nota="${i}" value="${esc(f.nota)}" placeholder="Nota (dónde es)">` +
+      `<button type="button" class="quitar" data-quitar-foto="${i}">✕</button></div>`).join("") + `</div>` +
+    `<label class="boton claro" style="text-align:center;margin-top:10px">📷 Hacer o elegir fotos<input type="file" id="f-foto" accept="image/*" multiple hidden></label>` +
+    `<div class="gris" id="f-estado"></div></div>` +
+    (o.enviada ? `<p class="gris">Enviada el ${fecha(o.enviada)}.${o.cambiada ? " Has cambiado algo después: vuelve a enviarla." : ""}</p>` : "") +
+    `<button class="boton rojo" id="b-borrar">🗑 Borrar esta obra del móvil</button>`;
+  $("#abajo").innerHTML = `<button class="boton verde" id="b-enviar">📤 Enviar al ordenador</button>`;
+  const cambio = () => {
+    o.cliente = {nombre: $("#c-nombre").value.trim(), telefono: $("#c-telefono").value.trim(), correo: $("#c-correo").value.trim(), direccion: $("#c-direccion").value.trim()};
+    o.notas = $("#c-notas").value; if (o.enviada) o.cambiada = true; guardar();
+    $("#titulo").textContent = o.cliente.nombre || "Obra nueva";
+  };
+  ["#c-nombre", "#c-telefono", "#c-correo", "#c-direccion", "#c-notas"].forEach(s => $(s).oninput = cambio);
+  $("#b-hueco").onclick = () => ir("hueco", {id: o.id, i: -1});
+  document.querySelectorAll("[data-hueco]").forEach(d => d.onclick = () => ir("hueco", {id: o.id, i: +d.dataset.hueco}));
+  $("#b-borrar").onclick = () => {
+    if (!confirm(`¿Borrar la obra «${o.cliente.nombre || "sin nombre"}» de este móvil?` + (o.enviada ? "" : "\n\nOJO: aún no la has enviado al ordenador."))) return;
+    borrarFotosDe(o); obras = obras.filter(x => x !== o); guardar(); ir("lista");
+  };
+  $("#b-enviar").onclick = () => enviar(o);
+  // fotos
+  o.fotos = o.fotos || [];
+  o.fotos.forEach((f, i) => fotoBD("leer", f.id).then(x => { const im = document.querySelector(`[data-ver="${i}"]`); if (im && x) im.src = x.datos; }).catch(() => {}));
+  $("#f-foto").onchange = async e => {
+    const archivos = [...e.target.files]; if (!archivos.length) return;
+    let hechas = 0;
+    for (const a of archivos) {
+      $("#f-estado").textContent = `Guardando foto ${++hechas} de ${archivos.length}…`;
+      try {
+        const id = "f" + Date.now() + Math.random().toString(36).slice(2, 6);
+        await fotoBD("poner", {id, obra: o.id, datos: await reducirFoto(a)});
+        o.fotos.push({id, nota: ""});
+      } catch { alert("No se ha podido guardar una de las fotos."); }
+    }
+    if (o.enviada) o.cambiada = true;
+    guardar(); try { navigator.storage?.persist?.(); } catch {}
+    const y = window.scrollY; pintar(); window.scrollTo(0, y);
+  };
+  document.querySelectorAll("[data-nota]").forEach(i => i.oninput = () => { o.fotos[+i.dataset.nota].nota = i.value; if (o.enviada) o.cambiada = true; guardar(); });
+  document.querySelectorAll("[data-quitar-foto]").forEach(b => b.onclick = async () => {
+    if (!confirm("¿Quitar esta foto?")) return;
+    const f = o.fotos.splice(+b.dataset.quitarFoto, 1)[0];
+    try { await fotoBD("borrar", f.id); } catch {}
+    if (o.enviada) o.cambiada = true;
+    guardar(); const y = window.scrollY; pintar(); window.scrollTo(0, y);
+  });
+  document.querySelectorAll("[data-ver]").forEach(im => im.onclick = () => {
+    if (!im.src) return;
+    $("#visor img").src = im.src; $("#visor p").textContent = o.fotos[+im.dataset.ver].nota || ""; $("#visor").hidden = false;
+  });
+}
+
+// Hueco: lo mismo que se elige en el programa del ordenador (07-12-2026, Valentín: «necesito que se pueda elegir lo
+// mismo que en la aplicación polco de windows» → «botones y todo lo de cada ventana»), sin precios: los pone el
+// ordenador al recoger la obra. Pasos como en el ordenador: 1 ventana o puerta, 2 color y cristal, 3 lo que se añade
+// (pieza pegada, tapajuntas, enmarcado), 4 herrajes y colocación.
+const conBisagras = t => !!t && ["ventana", "puerta", "vaivén"].includes(t.clase) && t.hojas === 1;
+const conManecilla = t => !!t && ["ventana", "puerta", "vaivén"].includes(t.clase) && t.hojas >= 2;
+const conAbre = t => !!t && (t.clase === "puerta" || (t.clase === "ventana" && !t.apertura));
+const LADOS = [["arriba", "Arriba"], ["abajo", "Abajo"], ["izquierda", "Izquierda"], ["derecha", "Derecha"]];
+const DONDE = {derecha: "a la derecha", izquierda: "a la izquierda", arriba: "encima", abajo: "debajo"};
+const unicos = l => [...new Set(l)];
+const sinTildes = s => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase();
+const cristales = () => (DATOS.cristales || []).map(([codigo, tipo, acabado, composicion]) => ({codigo, tipo, acabado, composicion}));
+const cristalDe = c => c ? {codigo: c.codigo, tipo: c.tipo, acabado: c.acabado, composicion: c.composicion} : null;
+const opc = (lista, elegido) => lista.map(([v, n]) => `<option value="${esc(v)}"${v === elegido ? " selected" : ""}>${esc(n)}</option>`).join("");
+const nuevoEnmarcado = () => ({perfil: ((DATOS.perfiles_union || []).find(x => x.codigo === "P4020") || (DATOS.perfiles_union || [])[0] || {}).codigo || "",
+                               vista: "", lados: LADOS.map(([k]) => k)});
+function completarHueco(h) {  // huecos guardados antes de esto: con los valores de siempre del ordenador
+  const d = {apertura: "practicable", bisagras: "izq", manecilla: "der", abre: "dentro", cristal: null, junquillo: "", cojinete: "",
+             herrajes_auto: true, colocacion: 0, accesorios: [], tapajuntas: null, enmarcado: null, anexos: []};
+  for (const k in d) if (h[k] === undefined) h[k] = JSON.parse(JSON.stringify(d[k]));
+  return h;
+}
+function extrasHueco(h) {  // lo que se ve en la lista de huecos
+  const x = [];
+  if (h.cristal) x.push(h.cristal.composicion || h.cristal.codigo);
+  if (h.anexos?.length) x.push(`+${h.anexos.length} pieza${h.anexos.length === 1 ? "" : "s"} pegada${h.anexos.length === 1 ? "" : "s"}`);
+  if (h.tapajuntas) x.push("tapajuntas");
+  if (h.enmarcado && tipoDe(h.tipo)?.clase !== "enmarcado") x.push("enmarcado");
+  if (h.accesorios?.length && tipoDe(h.tipo)?.clase !== "herrajes") x.push(`${h.accesorios.length} herraje${h.accesorios.length === 1 ? "" : "s"} a mano`);
+  if (+h.colocacion) x.push(`${String(h.colocacion).replace(".", ",")} h colocación`);
+  return x.join(" · ");
+}
+
+// Sentido de apertura: los mismos desplegables que el ordenador. pre = prefijo del campo (pieza pegada: "a3.")
+function camposSentido(t, x, pre) {
+  let s = "";
+  if (t?.apertura) s += `<label>Apertura</label><select data-k="${pre}apertura">${opc([["practicable", "Practicable (abatible)"], ["oscilo", "Oscilobatiente"], ["exterior", "Apertura exterior"]], x.apertura || "practicable")}</select>`;
+  if (conBisagras(t)) s += `<label>Bisagras (visto desde dentro)</label><select data-k="${pre}bisagras">${opc([["izq", "a la izquierda"], ["der", "a la derecha"]], x.bisagras === "der" ? "der" : "izq")}</select>`;
+  if (conManecilla(t)) s += `<label>Manecilla en la hoja (visto desde dentro)</label><select data-k="${pre}manecilla">${opc([["der", "de la derecha"], ["izq", "de la izquierda"]], x.manecilla === "izq" ? "izq" : "der")}</select>`;
+  if (conAbre(t)) s += `<label>Abre hacia</label><select data-k="${pre}abre">${opc([["dentro", "dentro"], ["fuera", "fuera"]], x.abre === "fuera" ? "fuera" : "dentro")}</select>`;
+  return s;
+}
+// Cristal: tipo → color/acabado → composición. pieza = true: con «El mismo que la pieza 1»
+function camposCristal(c, pre, pieza, propio) {
+  const C = cristales(), modo = pieza && !propio ? "igual" : (c ? c.tipo : "");
+  let s = `<label>Cristal</label><select data-k="${pre}cri-tipo">` + opc([...(pieza ? [["igual", "— El mismo que la pieza 1 —"]] : []),
+    ["", "— Sin cristal —"], ...unicos(C.map(x => x.tipo)).map(t => [t, t])], modo) + `</select>`;
+  if (c && modo !== "igual") {
+    s += `<label>Color / acabado</label><select data-k="${pre}cri-acab">` + opc(unicos(C.filter(x => x.tipo === c.tipo).map(x => x.acabado)).map(a => [a, a]), c.acabado) + `</select>` +
+         `<label>Composición (mm)</label><select data-k="${pre}cri-comp">` + opc(C.filter(x => x.tipo === c.tipo && x.acabado === c.acabado).map(x => [x.codigo, x.composicion]), c.codigo) + `</select>`;
+  }
+  return s;
+}
+function leerCristal(actual, k, valor) {  // devuelve el cristal nuevo
+  const C = cristales();
+  if (k === "cri-tipo") return valor ? cristalDe(C.find(x => x.tipo === valor)) : null;
+  if (k === "cri-acab") return cristalDe(C.find(x => x.tipo === actual.tipo && x.acabado === valor));
+  return cristalDe(C.find(x => x.codigo === valor));
+}
+function camposMedidas(t, x, pre) {
+  const n = nombresMedidas(t), ms = medidasDe(t);
+  const campo = k => `<div><label>${esc(n[k] || k)}</label><input class="num" type="number" min="0" inputmode="numeric" data-k="${pre}m.${k}" value="${x[k] || ""}" placeholder="${k === "N" ? "nº" : "mm"}"></div>`;
+  return (ms.length ? `<div class="fila">${ms.slice(0, 2).map(campo).join("")}</div>` : "") + ms.slice(2).map(campo).join("");
+}
+
+function pintarHueco() {
+  const o = obraActual(); if (!o) return ir("lista");
+  const nuevo = vista.i < 0;
+  const ultimo = o.huecos[o.huecos.length - 1];
+  const h = completarHueco(nuevo ? {tipo: ultimo?.tipo || "", medidas: {}, cantidad: 1, color: ultimo?.color || "BLANCO", ubicacion: "", notas: ""}
+                                 : JSON.parse(JSON.stringify(o.huecos[vista.i])));
+  if (!h.tipo || !tipoDe(h.tipo)) h.tipo = primerTipo(CATEGORIAS[0][2]).codigo;  // la AL14, como en el ordenador
+  let cat = catDe(tipoDe(h.tipo));
+  $("#titulo").textContent = nuevo ? `Trabajo ${o.huecos.length + 1}` : `Trabajo ${vista.i + 1}`;
+  $("#abajo").innerHTML = `<button class="boton claro" id="b-cancelar">Cancelar</button><button class="boton amarillo" id="b-listo">✔ Guardar trabajo</button>`;
+
+  const dibujar = () => {
+    const t = tipoDe(h.tipo), [clave, , clases, titulo, lleva_cristal, piezas] = cat;
+    const suelto = clave === "cristales" || clave === "herrajes", enm = clave === "enmarcados";
+    if (enm && !h.enmarcado) h.enmarcado = nuevoEnmarcado();
+    if (!enm && !piezas) { h.enmarcado = null; h.tapajuntas = null; h.anexos = []; }
+    if (!lleva_cristal) h.cristal = null;
+    const series = ordenSeries(unicos(DATOS.tipos.filter(x => clases.includes(x.clase)).map(x => x.serie)));
+    const tipos = DATOS.tipos.filter(x => x.serie === t.serie && clases.includes(x.clase));
+    const colores = clave === "precercos" ? ["BRUTO", ...DATOS.colores.filter(c => c !== "BRUTO")] : DATOS.colores;
+    if (!colores.includes(h.color)) colores.unshift(h.color);
+    const ms = medidasDe(t);
+    let paso = 0;
+    const cab = txt => `<h3 class="paso"><span class="n">${++paso}</span>${esc(txt)}</h3>`;
+    let html = `<div class="tarjeta"><div class="cats" id="cats">` +
+      CATEGORIAS.filter(c => DATOS.tipos.some(x => c[2].includes(x.clase))).map(c =>
+        `<button type="button" data-cat="${c[0]}" class="${c === cat ? "activa" : ""}">${esc(c[1])}</button>`).join("") + `</div></div>` +
+      (clave === "herrajes" ? "" : `<div class="tarjeta dibujo" id="dib"${verDibujo() ? "" : " hidden"}></div>`);
+    // 1 · ventana o puerta
+    html += `<div class="tarjeta">${cab(titulo)}` +
+      (series.length > 1 || clave !== "herrajes" ? `<label>Serie</label><select data-k="serie">${opc(series.map(s => [s, s]), t.serie)}</select>` : "") +
+      (tipos.length > 1 ? `<label>Tipo</label><select data-k="tipo">${opc(tipos.map(x => [x.codigo, `${x.descripcion} (${x.codigo})`]), h.tipo)}</select>` : "") +
+      `<div class="gris" style="margin-top:6px">${esc(t.titulo)}</div>` +
+      camposSentido(t, h, "") + camposMedidas(t, h.medidas, "") +
+      `<div class="fila"><div><label>Cantidad</label><input class="num" type="number" min="1" inputmode="numeric" data-k="cantidad" value="${h.cantidad || 1}"></div>` +
+      `<div><label>Dónde va</label><input data-k="ubicacion" value="${esc(h.ubicacion)}" placeholder="Cocina, salón…"></div></div></div>`;
+    // 2 · color y cristal
+    if (clave !== "herrajes") {
+      const js = t.junquillos || [];
+      if (!js.some(j => j.codigo === h.junquillo)) h.junquillo = "";
+      const cuart = DATOS.cuarterones || [];
+      if (ms.includes("C") && !cuart.some(c => c.codigo === h.cojinete)) h.cojinete = DATOS.cuarteron_defecto || (cuart[0] || {}).codigo || "";
+      html += `<div class="tarjeta">${cab(clave === "cristales" ? "Cristal" : lleva_cristal ? "Color y cristal" : "Color")}` +
+        (suelto ? "" : `<label>Color del perfil</label><select data-k="color">${opc(colores.map(c => [c, c]), h.color)}</select>`) +
+        (ms.includes("C") ? `<label>Cojinete</label><select data-k="cojinete">${opc(cuart.map(c => [c.codigo, c.texto]), h.cojinete)}</select>` : "") +
+        (lleva_cristal ? camposCristal(h.cristal, "", false) +
+          (js.length ? `<label>Junquillo</label><select data-k="junquillo">${opc([["", "Automático (según el grueso del cristal)"], ...js.map(j => [j.codigo, j.texto])], h.junquillo)}</select>` : "") : "") +
+        `</div>`;
+    }
+    // 3 · lo que se añade
+    if (piezas || enm) {
+      html += `<div class="tarjeta">${cab(enm ? "Enmarcado de tubo" : "Lo que se añade")}`;
+      if (piezas) {
+        html += h.anexos.map((a, i) => {
+          const ta = tipoDe(a.tipo) || t, lateral = a.donde === "derecha" || a.donde === "izquierda", pre = `a${i}.`;
+          return `<div class="anexo"><div class="anexo-cab"><b>Pieza ${i + 2}</b><button type="button" class="quitar" data-quitar-anexo="${i}">✕ Quitar</button></div>` +
+            `<div class="fila"><div><label>Va</label><select data-k="${pre}donde">${opc(Object.entries(DONDE), a.donde)}</select></div>` +
+            `<div><label>de la pieza</label><select data-k="${pre}junto">${opc(Array.from({length: i + 1}, (_, n) => [String(n), String(n + 1)]), String(a.junto))}</select></div></div>` +
+            `<label>Serie</label><select data-k="${pre}serie">${opc(ordenSeries(unicos(DATOS.tipos.map(x => x.serie))).map(s => [s, s]), ta.serie)}</select>` +
+            `<label>Tipo</label><select data-k="${pre}tipo">${opc(DATOS.tipos.filter(x => x.serie === ta.serie).map(x => [x.codigo, `${x.descripcion} (${x.codigo})`]), a.tipo)}</select>` +
+            camposSentido(ta, a, pre) + camposMedidas(ta, a, pre) +
+            `<label>Alineada por</label><select data-k="${pre}alinear">${opc(lateral ? [["arriba", "arriba"], ["abajo", "abajo (suelo)"]] : [["izquierda", "la izquierda"], ["derecha", "la derecha"]], a.alinear)}</select>` +
+            `<label>Perfil de unión</label><select data-k="${pre}union">${opc([["", "— sin perfil de unión —"], ...(DATOS.perfiles_union || []).map(p => [p.codigo, `${p.codigo} · ${p.descripcion}`])], a.union || "")}</select>` +
+            camposCristal(a.cristal, pre, true, a.cristal_propio) + `</div>`;
+        }).join("");
+        html += `<button type="button" class="boton claro" id="b-pieza">＋ Añadir otra ventana o puerta pegada</button>`;
+        if (h.tapajuntas) {
+          const tj = h.tapajuntas;
+          html += `<div class="anexo"><div class="anexo-cab"><b>Tapajuntas</b><button type="button" class="quitar" id="b-quitar-tj">✕ Quitar</button></div>` +
+            `<label>Perfil</label><select data-k="tj.perfil">${opc((DATOS.tapajuntas || []).map(x => [x.codigo, `${x.codigo} · ${x.nombre}`]), tj.perfil)}</select>` +
+            `<label>Por</label><select data-k="tj.cara">${opc([["exterior", "fuera"], ["interior", "dentro"], ["dos", "fuera y dentro"]], tj.cara)}</select>` +
+            // cuáles lleva, por los números del dibujo, como en el ordenador (07-12-2026, Valentín: «mira como salen los tapajuntas»)
+            `<label>Cuáles lleva <span style="font-weight:400">(los números del dibujo; también puedes pulsar el número en el dibujo)</span></label>` +
+            `<div class="casillas">${tramosHueco().map(x => `<label class="casilla"><input type="checkbox" data-k="tj.n.${x.n}"${x.activo ? " checked" : ""}> ` +
+              `<span class="num-tj${x.activo ? "" : " no"}">${x.n}</span> ${x.lado} <span class="gris">(${mm(x.largo)})</span></label>`).join("") ||
+              `<span class="gris">Pon primero las medidas</span>`}</div></div>`;
+        } else html += `<button type="button" class="boton claro" id="b-tj">＋ Añadir tapajuntas</button>`;
+      }
+      if (h.enmarcado) {
+        const en = h.enmarcado;
+        html += `<div class="anexo"><div class="anexo-cab"><b>Enmarcado de tubo</b>${enm ? "" : `<button type="button" class="quitar" id="b-quitar-enm">✕ Quitar</button>`}</div>` +
+          `<label>Tubo</label><select data-k="en.perfil">${opc((DATOS.perfiles_union || []).map(x => [x.codigo, `${x.codigo} · ${x.descripcion}`]), en.perfil)}</select>` +
+          `<label>Vista (mm, vacío = el lado pequeño del tubo)</label><input class="num" type="number" min="0" inputmode="numeric" data-k="en.vista" value="${esc(en.vista)}">` +
+          `<label>Lados</label><div class="casillas">${LADOS.map(([k, n]) => `<label class="casilla"><input type="checkbox" data-k="en.lado.${k}"${en.lados.includes(k) ? " checked" : ""}> ${n}</label>`).join("")}</div>` +
+          (enm ? `<p class="gris">A y B son la medida de fuera del enmarcado.</p>` : "") + `</div>`;
+      } else if (piezas) html += `<button type="button" class="boton claro" id="b-enm">＋ Añadir enmarcado de tubo</button>`;
+      html += `</div>`;
+    }
+    // 4 · herrajes y colocación
+    html += `<div class="tarjeta">${cab(clave === "herrajes" ? "Herrajes" : "Herrajes y colocación")}` +
+      (suelto ? "" : `<label class="casilla"><input type="checkbox" data-k="herrajes_auto"${h.herrajes_auto !== false ? " checked" : ""}> Poner solos los herrajes, gomas y cepillos del PDF de Alucan</label>`) +
+      `<label>Horas de colocación (por unidad)</label><input class="num" type="text" inputmode="decimal" data-k="colocacion" value="${+h.colocacion ? String(h.colocacion).replace(".", ",") : ""}" placeholder="0">` +
+      `<label>${clave === "herrajes" ? "Herrajes" : "Otros herrajes y accesorios (a mano)"}</label>` +
+      `<input id="acc-q" placeholder="🔍 Escribe para buscar: kit, escuadra, cierre, goma…" autocomplete="off"><div id="acc-res" class="resultados" hidden></div>` +
+      h.accesorios.map((a, i) => `<div class="acc"><div class="info"><b>${esc(a.codigo)}</b> ${esc(a.descripcion)} <span class="gris">${esc(a.color)}</span></div>` +
+        `<input class="num" type="text" inputmode="decimal" data-k="acc.${i}" value="${String(a.cantidad).replace(".", ",")}"><span class="gris">${esc(a.unidad)}</span>` +
+        `<button type="button" class="quitar" data-quitar-acc="${i}">✕</button></div>`).join("") + `</div>`;
+    html += `<div class="tarjeta"><label style="margin-top:0">Notas</label><textarea data-k="notas" placeholder="Lo que haya que recordar de este trabajo">${esc(h.notas)}</textarea></div>` +
+      (nuevo ? "" : `<button class="boton rojo" id="b-quitar">Quitar este trabajo</button>`);
+    const y = window.scrollY;
+    $("#pantalla").innerHTML = html;
+    window.scrollTo(0, y);
+    // botón «Dibujo» de arriba (07-12-2026, Valentín: «un boton arriba donde ponga dibujo cuando lo toco se ve el dibujo
+    // cuando lo vuelvo a dar se quita»); se recuerda para la próxima vez
+    $("#b-dibujo").hidden = clave === "herrajes";
+    $("#b-dibujo").classList.toggle("activo", verDibujo());
+    pintarDibujo();
+    eventos();
+  };
+
+  // Dibujo como en el ordenador (07-12-2026, Valentín: «no se ve el dibujo en lo que voy haciendo en la app del movil»):
+  // se rehace con cada número que se escribe
+  // Tramos del tapajuntas numerados como en el dibujo; los de antes (por lados) pasan a números quitados, como el ordenador
+  const piezasHueco = () => colocar(tipoDe(h.tipo), {...h.medidas}, (h.anexos || []).filter(a => tipoDe(a.tipo))
+    .map(a => ({tipo: tipoDe(a.tipo), m: a, donde: a.donde, junto: a.junto, alinear: a.alinear}))).piezas;
+  const tramosHueco = () => {
+    const tj = h.tapajuntas; if (!tj) return [];
+    let tramos = [];
+    try {
+      const ver = () => tramosTJ(piezasHueco(), ladosTJ({tapajuntas: tj}));
+      tramos = ver();
+      if (Array.isArray(tj.lados) && tj.lados.length < 4) {
+        tj.quitados = unicos([...(tj.quitados || []), ...tramos.filter(x => !tj.lados.includes(x.lado)).map(x => x.n)]);
+        tj.lados = LADOS.map(([q]) => q); tramos = ver();
+      }
+    } catch (e) { tramos = []; }
+    return tramos.filter(x => x.largo > 0);
+  };
+  const ponerTramo = (n, poner) => {
+    const tj = h.tapajuntas; if (!tj) return;
+    const q = new Set((tj.quitados || []).map(Number));
+    if (poner) q.delete(n); else q.add(n);
+    tj.quitados = [...q].sort((a, b) => a - b);
+  };
+  const pintarDibujo = () => {
+    const caja = $("#dib"); if (!caja || caja.hidden) return;
+    const t = tipoDe(h.tipo);
+    actual = {...h.medidas, bisagras: h.bisagras, manecilla: h.manecilla, tapajuntas: h.tapajuntas, enmarcado: h.enmarcado};
+    const anexos = (h.anexos || []).filter(a => tipoDe(a.tipo)).map(a => ({tipo: tipoDe(a.tipo), m: a, donde: a.donde, junto: a.junto, alinear: a.alinear}));
+    let svg = "";
+    try { svg = dibujo(t, actual, Math.min(560, caja.clientWidth || 340), anexos); } catch (e) { svg = ""; }
+    caja.innerHTML = svg || `<div class="gris" style="text-align:center;padding:14px 0">Pon el ancho y el alto para ver el dibujo</div>`;
+    caja.onclick = e => {  // pulsar un número del tapajuntas en el dibujo lo quita o lo pone
+      const g = e.target.closest("[data-tj-n]"); if (!g || !h.tapajuntas) return;
+      const n = +g.dataset.tjN;
+      ponerTramo(n, (h.tapajuntas.quitados || []).map(Number).includes(n)); dibujar();
+    };
+  };
+  const nuevaPieza = () => {
+    const ref = h.anexos.length ? h.anexos[h.anexos.length - 1] : h.medidas, t = tipoDe(h.tipo);
+    const tipo = tipoDe(t.serie + "-P1") ? t.serie + "-P1" : h.tipo, puerta = tipoDe(tipo).clase === "puerta" || /-P\d/.test(tipo);
+    h.anexos.push({tipo, donde: "derecha", junto: h.anexos.length, A: puerta ? 2100 : (ref.A || 0), B: 800, A1: 0, B1: 0, N: 0,
+                   apertura: "practicable", bisagras: "izq", manecilla: "der", abre: "dentro", alinear: "arriba", union: "", cristal_propio: false, cristal: null});
+  };
+  const poner = (k, el) => {  // un campo cambiado → al hueco. Devuelve true si hay que volver a dibujar
+    const v = el.type === "checkbox" ? el.checked : el.value;
+    let m;
+    if (k === "serie") { h.tipo = DATOS.tipos.find(x => x.serie === v && cat[2].includes(x.clase)).codigo; return true; }
+    if (k === "tipo") { h.tipo = v; return true; }
+    if ((m = k.match(/^m\.(\w+)$/))) { h.medidas[m[1]] = Math.round(+v || 0); return false; }
+    if (k === "cantidad") { h.cantidad = Math.max(1, Math.round(+v || 1)); return false; }
+    if (k === "colocacion") { h.colocacion = Math.max(0, +String(v).replace(",", ".") || 0); return false; }
+    if (["ubicacion", "notas"].includes(k)) { h[k] = v; return false; }
+    if (["color", "cojinete", "junquillo", "apertura", "bisagras", "manecilla", "abre", "herrajes_auto"].includes(k)) { h[k] = v; return false; }
+    if (k.startsWith("cri-")) { h.cristal = leerCristal(h.cristal, k, v); return true; }
+    if ((m = k.match(/^acc\.(\d+)$/))) { h.accesorios[+m[1]].cantidad = Math.max(0, +String(v).replace(",", ".") || 0); return false; }
+    if ((m = k.match(/^tj\.n\.(\d+)$/))) { ponerTramo(+m[1], v); return true; }
+    if ((m = k.match(/^(tj|en)\.lado\.(\w+)$/))) {
+      const x = m[1] === "tj" ? h.tapajuntas : h.enmarcado, l = new Set(x.lados);
+      v ? l.add(m[2]) : l.delete(m[2]); x.lados = LADOS.map(([q]) => q).filter(q => l.has(q)); return false;
+    }
+    if ((m = k.match(/^(tj|en)\.(\w+)$/))) { (m[1] === "tj" ? h.tapajuntas : h.enmarcado)[m[2]] = v; return false; }
+    if ((m = k.match(/^a(\d+)\.(.+)$/))) {
+      const a = h.anexos[+m[1]], q = m[2];
+      if (q === "serie") { a.tipo = DATOS.tipos.find(x => x.serie === v).codigo; return true; }
+      if (q === "tipo") { a.tipo = v; return true; }
+      if (q.startsWith("m.")) { a[q.slice(2)] = Math.round(+v || 0); return false; }
+      if (q === "junto") { a.junto = +v; return false; }
+      if (q === "donde") { a.donde = v; const lat = v === "derecha" || v === "izquierda"; a.alinear = lat ? "arriba" : "izquierda"; return true; }
+      if (q === "cri-tipo") { a.cristal_propio = v !== "igual"; a.cristal = v && v !== "igual" ? leerCristal(null, q, v) : null; return true; }
+      if (q.startsWith("cri-")) { a.cristal = leerCristal(a.cristal, q, v); return true; }
+      a[q] = v; return false;
+    }
+    return false;
+  };
+  const eventos = () => {
+    document.querySelectorAll("[data-cat]").forEach(b => b.onclick = () => {
+      const nueva = CATEGORIAS.find(c => c[0] === b.dataset.cat);
+      if (nueva === cat) return;
+      cat = nueva; h.tipo = primerTipo(cat[2]).codigo;
+      if (cat[0] === "precercos" && h.color === "BLANCO") h.color = "BRUTO";
+      if (cat[0] !== "precercos" && h.color === "BRUTO") h.color = "BLANCO";
+      if (cat[0] === "herrajes") h.medidas = {};
+      dibujar();
+    });
+    document.querySelectorAll("[data-k]").forEach(el => {
+      el.oninput = () => { if (el.tagName !== "SELECT" && el.type !== "checkbox") { poner(el.dataset.k, el); pintarDibujo(); } };
+      // con tapajuntas, al acabar de escribir una medida se rehace la lista de números (cambian los tramos)
+      el.onchange = () => { if (poner(el.dataset.k, el) || (h.tapajuntas && /(^|\.)m\./.test(el.dataset.k))) dibujar(); else pintarDibujo(); };
+    });
+    document.querySelectorAll("[data-quitar-anexo]").forEach(b => b.onclick = () => {
+      const n = +b.dataset.quitarAnexo + 1, quitada = h.anexos[n - 1];
+      h.anexos.splice(n - 1, 1);
+      for (const a of h.anexos) { if (+a.junto === n) a.junto = +quitada.junto; else if (+a.junto > n) a.junto = +a.junto - 1; }
+      dibujar();
+    });
+    document.querySelectorAll("[data-quitar-acc]").forEach(b => b.onclick = () => { h.accesorios.splice(+b.dataset.quitarAcc, 1); dibujar(); });
+    const clic = (id, f) => { const b = document.getElementById(id); if (b) b.onclick = () => { f(); dibujar(); }; };
+    clic("b-pieza", nuevaPieza);
+    clic("b-tj", () => h.tapajuntas = {perfil: ((DATOS.tapajuntas || [])[0] || {}).codigo || "J0212", cara: "exterior", lados: LADOS.map(([k]) => k), quitados: []});
+    clic("b-quitar-tj", () => h.tapajuntas = null);
+    clic("b-enm", () => h.enmarcado = nuevoEnmarcado());
+    clic("b-quitar-enm", () => h.enmarcado = null);
+    // buscador de herrajes y accesorios (la misma lista que el ordenador, sin precios)
+    const q = $("#acc-q"), res = $("#acc-res");
+    let encontrados = [];
+    q.oninput = () => {
+      const palabras = sinTildes(q.value).split(/\s+/).filter(Boolean);
+      if (!palabras.length || q.value.trim().length < 2) { res.hidden = true; return; }
+      const serie = tipoDe(h.tipo).serie, s2 = serie.replace("AL", "AL-");
+      encontrados = (DATOS.accesorios || []).filter(a => { const txt = sinTildes(a.join(" ")); return palabras.every(p => txt.includes(p)); })
+        .sort((a, b) => (![serie, s2].includes(a[3])) - (![serie, s2].includes(b[3]))).slice(0, 40);
+      res.innerHTML = encontrados.length ? encontrados.map((a, i) => `<div data-i="${i}"><b>${esc(a[0])}</b> ${esc(a[1])} <span class="gris">${esc(a[2])} ${esc(a[3])}</span></div>`).join("")
+        : `<div class="gris">No hay nada con eso</div>`;
+      res.hidden = false;
+    };
+    res.onclick = e => {
+      const d = e.target.closest("[data-i]"); if (!d) return;
+      const [codigo, descripcion, color, serie, unidad] = encontrados[+d.dataset.i];
+      h.accesorios.push({codigo, descripcion, color, serie, unidad, cantidad: 1});
+      dibujar();
+    };
+    if (!nuevo) $("#b-quitar").onclick = () => {
+      if (!confirm("¿Quitar este trabajo?")) return;
+      o.huecos.splice(vista.i, 1); if (o.enviada) o.cambiada = true; guardar(); ir("obra", {id: o.id});
+    };
+  };
+
+  $("#b-dibujo").onclick = () => {
+    localStorage.setItem(VER_DIBUJO, verDibujo() ? "no" : "si");
+    const caja = $("#dib"); if (caja) caja.hidden = !verDibujo();
+    $("#b-dibujo").classList.toggle("activo", verDibujo());
+    pintarDibujo();
+  };
+  $("#b-cancelar").onclick = () => ir("obra", {id: o.id});
+  $("#b-listo").onclick = () => {
+    document.querySelectorAll("[data-k]").forEach(el => { if (el.tagName !== "SELECT" && el.type !== "checkbox") poner(el.dataset.k, el); });
+    const t = tipoDe(h.tipo), ms = medidasDe(t);
+    const faltan = ms.filter(k => ["A", "B"].includes(k) && !h.medidas[k]);
+    if (faltan.length && !confirm("Falta " + faltan.map(k => k === "A" ? "el alto" : "el ancho").join(" y ") + ". ¿Guardarlo igualmente?")) return;
+    if (t.clase === "herrajes" && !h.accesorios.length && !confirm("No has puesto ningún herraje. ¿Guardarlo igualmente?")) return;
+    for (const k of Object.keys(h.medidas)) if (!ms.includes(k)) delete h.medidas[k];
+    if (nuevo) o.huecos.push(h); else o.huecos[vista.i] = h;
+    if (o.enviada) o.cambiada = true;
+    guardar(); ir("obra", {id: o.id});
+  };
+  dibujar();
+  if (nuevo) setTimeout(() => document.querySelector('[data-k="m.B"]')?.focus(), 50);
+}
+
+async function enviar(o) {
+  if (!o.cliente.nombre && !confirm("La obra no tiene nombre de cliente. ¿Enviarla igualmente?")) return;
+  if (!o.huecos.length && !confirm("La obra no tiene ningún trabajo. ¿Enviarla igualmente?")) return;
+  const ahora = new Date();
+  const paquete = {tipo_archivo: "obra_movil_polco", version: 1, id: o.id, creada: o.creada, enviada: ahora.toISOString(),
+                   tomada_por: localStorage.getItem(QUIEN) || "", cliente: o.cliente, notas: o.notas, huecos: o.huecos, fotos: []};
+  for (const f of o.fotos || []) {  // las fotos van dentro del archivo
+    try { const x = await fotoBD("leer", f.id); if (x) paquete.fotos.push({nota: f.nota || "", datos: x.datos}); } catch {}
+  }
+  const limpio = (o.cliente.nombre || "sin nombre").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^\w\- ]+/g, "").trim().slice(0, 40);
+  const sello = ahora.toISOString().slice(0, 16).replace("T", " ").replace(":", "");
+  const nombre = `Obra movil ${limpio} ${sello}.json`;
+  const archivo = new File([JSON.stringify(paquete, null, 1)], nombre, {type: "application/json"});
+  let ok = false;
+  if (navigator.canShare && navigator.canShare({files: [archivo]})) {
+    try { await navigator.share({files: [archivo], title: nombre}); ok = true; }
+    catch (e) { if (e.name === "AbortError") return; }
+  }
+  if (!ok) {  // sin menú de compartir: se descarga el archivo
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(archivo); a.download = nombre; document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+    alert("Se ha descargado «" + nombre + "».\n\nGuárdalo en la carpeta «Obras del móvil» de la nube (Google Drive, OneDrive…) para que le llegue al ordenador.");
+  }
+  o.enviada = ahora.toISOString(); o.cambiada = false; guardar(); pintar();
+}
+
+$("#visor").onclick = () => $("#visor").hidden = true;
+$("#b-volver").onclick = () => vista.p === "hueco" ? ir("obra", {id: vista.id}) : ir("lista");
+
+(async function inicio() {
+  cargar();
+  try {
+    DATOS = await (await fetch("movil_datos.json", {cache: "no-cache"})).json();
+    localStorage.setItem("polco_movil_datos", JSON.stringify(DATOS));
+  } catch {
+    try { DATOS = JSON.parse(localStorage.getItem("polco_movil_datos")); } catch { DATOS = null; }
+  }
+  if (!DATOS) { $("#pantalla").innerHTML = `<div class="aviso">No se han podido cargar los tipos de ventana. Abre esta página una vez con internet.</div>`; return; }
+  pintar();
+  if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("movil_sw.js").catch(() => {});
+})();
+</script>
+</body>
+</html>

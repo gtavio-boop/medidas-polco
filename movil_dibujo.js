@@ -1,0 +1,337 @@
+// Sacado de web/index.html (programa del ordenador) por movil.dibujo_js(): no cambiar aquí.
+const mm = n => (Math.round(n * 10) / 10).toLocaleString("es-ES");
+// ------------------------------------------------------------ dibujo
+// Una ventana o puerta dibujada en (x0, y0) a escala k (px por mm). o: {col, fondo, hoja, flecha, ins}
+function ventanaSVG(tipo, m, x0, y0, k, o) {
+  const conN = (tipo?.medidas || []).includes("N");
+  const w = ((+m.B || 0) + (conN ? 0 : (+m.B1 || 0))) * k, h = ((+m.A || 0) + (+m.A1 || 0)) * k, a1 = (+m.A1 || 0) * k, d = o.ins;
+  let s = `<rect x="${x0}" y="${y0}" width="${w}" height="${h}" fill="${o.fondo}" stroke="${o.col}" stroke-width="2"/>`;
+  if (a1 > 0) s += `<line x1="${x0}" y1="${y0 + a1}" x2="${x0 + w}" y2="${y0 + a1}" stroke="${o.col}" stroke-width="2"/>` +
+                   (o.textos ? `<text x="${x0 + w / 2}" y="${y0 + a1 / 2 + 4}" text-anchor="middle" fill="#666">fijo</text>` : "");
+  if (tipo.clase === "mosquitero") {  // mosquitera: marco y tela en cuadrícula (y la Kombo con su travesaño: antes salía como ventana, 06-12-2026)
+    let t = "";
+    const paso = Math.max(5, 60 * k);
+    for (let x = x0 + d + paso; x < x0 + w - d; x += paso) t += `<line x1="${x}" y1="${y0 + d}" x2="${x}" y2="${y0 + h - d}"/>`;
+    for (let y = y0 + d + paso; y < y0 + h - d; y += paso) t += `<line x1="${x0 + d}" y1="${y}" x2="${x0 + w - d}" y2="${y}"/>`;
+    s += `<rect x="${x0 + d}" y="${y0 + d}" width="${Math.max(0, w - 2 * d)}" height="${Math.max(0, h - 2 * d)}" fill="none" stroke="${o.hoja}"/>` +
+         `<g stroke="${o.hoja}" stroke-opacity=".3" stroke-width=".6">${t}</g>` +
+         (tipo.serie === "KOMBO" ? `<line x1="${x0 + d}" y1="${y0 + h / 2}" x2="${x0 + w - d}" y2="${y0 + h / 2}" stroke="${o.hoja}" stroke-width="${Math.max(2, 3 * k * 10)}"/>` : "") +
+         (o.textos ? `<text x="${x0 + w / 2}" y="${y0 + h - d - 8}" text-anchor="middle" fill="#666">mosquitera</text>` : "");
+    return s;
+  }
+  if (tipo.clase === "cristal") {  // cristal suelto (07-12-2026): el cristal solo, con dos reflejos
+    s = `<rect x="${x0}" y="${y0}" width="${w}" height="${h}" fill="#e3f1f8" stroke="#7fa7bb" stroke-width="1.5"/>` +
+        `<line x1="${x0 + w * .15}" y1="${y0 + h * .45}" x2="${x0 + w * .45}" y2="${y0 + h * .15}" stroke="#fff" stroke-width="3"/>` +
+        `<line x1="${x0 + w * .25}" y1="${y0 + h * .55}" x2="${x0 + w * .55}" y2="${y0 + h * .25}" stroke="#fff" stroke-width="2"/>`;
+    return s + (o.textos ? `<text x="${x0 + w / 2}" y="${y0 + h - 8}" text-anchor="middle" fill="#666">cristal</text>` : "");
+  }
+  if (tipo.clase === "enmarcado") {  // enmarcado solo: el tubo alrededor, A y B por fuera (05-12-2026)
+    const v = Math.max(2, (m.enmarcado?.perfil ? (+m.enmarcado.vista || vistaTubo(m.enmarcado.perfil)) : 40) * k);
+    s = `<rect x="${x0}" y="${y0}" width="${w}" height="${h}" fill="#8d7aa8" fill-opacity=".55" stroke="${o.col}" stroke-width="1.5"/>` +
+        `<rect x="${x0 + v}" y="${y0 + v}" width="${Math.max(0, w - 2 * v)}" height="${Math.max(0, h - 2 * v)}" fill="${o.fondo}" stroke="${o.col}"/>`;
+    if (o.textos) s += `<text x="${x0 + w / 2}" y="${y0 + h / 2 + 4}" text-anchor="middle" fill="#666">enmarcado${m.enmarcado?.perfil ? " " + esc(m.enmarcado.perfil) : ""}</text>`;
+    return s;
+  }
+  if (tipo.clase === "barandilla") {  // barandilla (05-12-2026): patas cada 1,25 m como mucho, pasamano, guías y barrotes o cristal
+    const cod = tipo.codigo.slice(-2), B = +m.B || 0, D = cod === "B4" ? +m.D || 0 : 0;
+    const T = Math.max(1, Math.ceil(Math.hypot(B, D) / 1250));  // apoyos cada 1250 mm (Gustavo, 07-12-2026)  // en la escalera, los tramos por el largo inclinado, como el cálculo (06-12-2026)
+    const pw = Math.max(2, ({B4: 70, B6: 70, B5: 60})[cod] * k || 40 * k), gh = Math.max(2, 48 * k);
+    const lt = (w - (T + 1) * pw) / T, cristal = cod === "B3", bw = Math.max(1.5, ({B2: 30, B6: 32})[cod] * k || 15 * k);
+    if (cod === "B5") {  // horizontal (05-12-2026): pies 60x60 y tubos 60x20 con 100 mm libres como mucho
+      const n = Math.max(1, Math.ceil(((+m.A || 0) - 100) / 120)), th = Math.max(1.5, 20 * k), gap = (h - n * th) / (n + 1);
+      s = "";
+      for (let i = 0; i <= T; i++) s += `<rect x="${x0 + i * (lt + pw)}" y="${y0}" width="${pw}" height="${h}" fill="${o.col}" fill-opacity=".5" stroke="${o.col}"/>`;
+      for (let i = 0; i < T; i++) for (let j = 0; j < n; j++)
+        s += `<rect x="${x0 + pw + i * (lt + pw)}" y="${y0 + gap + j * (gap + th)}" width="${lt}" height="${th}" fill="${o.hoja}" fill-opacity=".5" stroke="${o.hoja}"/>`;
+      return s;
+    }
+    const hc = cod === "B6" ? Math.min(h * 0.7, (+m.C || 0) * k) : 0;  // panel de cojinete abajo
+    s = `<rect x="${x0}" y="${y0}" width="${w}" height="${Math.max(3, 70 * k)}" fill="${o.col}" fill-opacity=".35" stroke="${o.col}"/>`;
+    for (let i = 0; i <= T; i++) s += `<rect x="${x0 + i * (lt + pw)}" y="${y0}" width="${pw}" height="${h}" fill="${o.col}" fill-opacity=".5" stroke="${o.col}"/>`;
+    for (let i = 0; i < T; i++) {
+      const x = x0 + pw + i * (lt + pw);
+      s += `<rect x="${x}" y="${y0 + 30 * k + gh}" width="${lt}" height="${gh}" fill="none" stroke="${o.col}"/>` +
+           `<rect x="${x}" y="${y0 + h - gh}" width="${lt}" height="${gh}" fill="none" stroke="${o.col}"/>`;
+      const yt = y0 + 30 * k + 2 * gh, yb = y0 + h - gh - hc;
+      if (hc > 0) {
+        s += `<rect x="${x}" y="${yb}" width="${lt}" height="${hc}" fill="${o.col}" fill-opacity=".2" stroke="${o.col}"/>`;
+        const nc = Math.max(1, Math.ceil(lt / k / 500)), cw = Math.max(3, 46 * k), ch = Math.max(3, 57 * k);
+        for (let j = 0; j < nc; j++) s += `<rect x="${x + (j + 0.5) * lt / nc - cw / 2}" y="${yb + hc / 2 - ch / 2}" width="${cw}" height="${ch}" rx="2" fill="${o.hoja}" fill-opacity=".55"/>`;
+      }
+      if (cristal) s += `<rect x="${x + 4}" y="${yt}" width="${Math.max(0, lt - 8)}" height="${Math.max(0, yb - yt)}" fill="none" stroke="${o.hoja}"/>` +
+                        `<line x1="${x + lt * 0.3}" y1="${yt + (yb - yt) * 0.7}" x2="${x + lt * 0.6}" y2="${yt + (yb - yt) * 0.3}" stroke="${o.hoja}" stroke-opacity=".45"/>`;
+      else {
+        const n = Math.ceil((lt / k - 100) / (100 + bw / k)), gap = (lt - n * bw) / (n + 1);
+        for (let j = 0; j < n; j++) s += `<rect x="${x + gap + j * (gap + bw)}" y="${yt}" width="${bw}" height="${Math.max(0, yb - yt)}" fill="${o.hoja}" fill-opacity=".5"/>`;
+      }
+    }
+    if (cod === "B4" && o.textos) s += `<text x="${x0 + w / 2}" y="${y0 + h * 0.45}" text-anchor="middle" font-size="10" fill="#555" paint-order="stroke" stroke="#fff" stroke-width="3">sube ${D} mm</text>`;  // más corto: se salía del dibujo (06-12-2026)
+    return s;
+  }
+  if (tipo.clase === "reja") {  // rejas (05-12-2026): cerco de 40x20 y barrotes con 100 mm libres como mucho
+    const suf = tipo.codigo.split("-").pop(), horiz = suf === "RJ4", g = Math.max(2, 40 * k);
+    const bw = Math.max(1.5, ({RJ1: 32, RJ2: 30, RJ3: 30, RJ4: 32})[suf] * k), L = (horiz ? h : w) - 2 * g;
+    const n = Math.max(1, Math.floor((L / k - 100) / ((bw / k) + 100)) + 1), gap = (L - n * bw) / (n + 1);
+    s = `<path d="M${x0 + g / 2} ${y0 + g / 2}H${x0 + w - g / 2}V${y0 + h - g / 2}H${x0 + g / 2}Z" fill="none" stroke="${o.col}" stroke-width="${g}" stroke-opacity=".55"/>`;
+    for (let j = 0; j < n; j++) s += horiz
+      ? `<rect x="${x0 + g}" y="${y0 + g + gap + j * (gap + bw)}" width="${Math.max(0, w - 2 * g)}" height="${bw}" fill="${o.hoja}" fill-opacity=".5"/>`
+      : `<rect x="${x0 + g + gap + j * (gap + bw)}" y="${y0 + g}" width="${bw}" height="${Math.max(0, h - 2 * g)}" fill="${o.hoja}" fill-opacity=".5"/>`;
+    return s;
+  }
+  if (/-G2$/.test(tipo.codigo)) {  // guillotina (05-12-2026): dos hojas, una encima de otra, que suben y bajan
+    const hh = h / 2;
+    for (let i = 0; i < 2; i++) {
+      const y = y0 + i * hh, xc = x0 + w / 2, yc = y + hh / 2, l = Math.min(o.textos ? 14 : 10, hh / 4), dir = i ? -1 : 1;
+      s += `<rect x="${x0 + d}" y="${y + d}" width="${Math.max(0, w - 2 * d)}" height="${Math.max(0, hh - 2 * d)}" fill="none" stroke="${o.hoja}"/>` +
+           `<line x1="${xc}" y1="${yc - l * dir}" x2="${xc}" y2="${yc + l * dir}" stroke="${o.flecha}" stroke-width="2"/>` +
+           `<path d="M${xc} ${yc + l * dir} l-${l / 3} ${-l / 2 * dir} h${2 * l / 3}z" fill="${o.flecha}"/>`;
+    }
+    return s;
+  }
+  if (tipo.clase === "precerco" || tipo.clase === "remate") {  // precercos, premarcos y remates (05-12-2026): solo el marco
+    const sufV = tipo.codigo.split("-").pop(), suf = sufV.replace(/V$/, ""), sin_abajo = /^R[13-7]$/.test(sufV);  // R1, R3–R7: dos jambas y el dintel (de puerta); R1V, R4V…: de ventana, todo el perímetro (Gustavo, 07-12-2026)
+    const g = Math.max(2, ({K39: 40, K72: 72, PM30: 30, PM60: 60, R1: 60, R2: 20, R3: 40, R4: 40, R5: 30, R6: 80, R7: 70})[suf] * k || 30 * k);
+    const L = x0 + g / 2, T = y0 + g / 2, R = x0 + w - g / 2, Bm = sin_abajo ? y0 + h : y0 + h - g / 2;
+    s = `<path d="M${L} ${Bm}V${T}H${R}V${Bm}${sin_abajo ? "" : "Z"}" fill="none" stroke="${o.col}" stroke-width="${g}" stroke-opacity=".55"/>` +
+        `<rect x="${x0}" y="${y0}" width="${w}" height="${h}" fill="none" stroke="${o.col}" stroke-dasharray="${sin_abajo ? "4 3" : ""}"/>`;
+    // nombre corto: el largo («Forro de jambas J0412 (dos jambas y el dintel)») se salía del dibujo y tapaba la cota (06-12-2026)
+    const corto = /^R[13]$/.test(suf) ? "forro" : /^R/.test(suf) ? "ángulo" : /^PM/.test(suf) ? "premarco" : "precerco";
+    if (o.textos && w > 6 * corto.length + 2 * g) s += `<text x="${x0 + w / 2}" y="${y0 + h / 2 + 4}" text-anchor="middle" fill="#666">${corto}</text>`;
+    return s;
+  }
+  if (tipo.clase === "persiana") {  // persiana enrollable (05-12-2026): cajón de 165 arriba, guías H25 a los lados y lamas de 40,5
+    const cj = Math.min(h * 0.4, Math.max(4, 165 * k)), g = Math.max(2, 25 * k), paso = Math.max(3, 40.5 * k);
+    s = `<rect x="${x0}" y="${y0}" width="${w}" height="${cj}" fill="${o.col}" fill-opacity=".45" stroke="${o.col}" stroke-width="1.5"/>` +
+        `<rect x="${x0}" y="${y0 + cj}" width="${g}" height="${Math.max(0, h - cj)}" fill="${o.col}" fill-opacity=".35" stroke="${o.col}"/>` +
+        `<rect x="${x0 + w - g}" y="${y0 + cj}" width="${g}" height="${Math.max(0, h - cj)}" fill="${o.col}" fill-opacity=".35" stroke="${o.col}"/>` +
+        `<rect x="${x0 + g}" y="${y0 + cj}" width="${Math.max(0, w - 2 * g)}" height="${Math.max(0, h - cj)}" fill="${o.fondo}" stroke="${o.hoja}"/>`;
+    let t = "";
+    for (let y = y0 + cj + paso; y < y0 + h - 1; y += paso) t += `<line x1="${x0 + g}" y1="${y}" x2="${x0 + w - g}" y2="${y}"/>`;
+    if (tipo.codigo.endsWith("PED")) s += `<rect x="${x0 + w / 2 - g}" y="${y0 + cj}" width="${2 * g}" height="${Math.max(0, h - cj)}" fill="${o.col}" fill-opacity=".45" stroke="${o.col}"/>`;  // doble: guía central
+    s += `<g stroke="${o.hoja}" stroke-opacity=".5" stroke-width=".7">${t}</g>` +
+         `<rect x="${x0 + g}" y="${y0 + h - Math.max(2, 20 * k)}" width="${Math.max(0, w - 2 * g)}" height="${Math.max(2, 20 * k)}" fill="${o.hoja}" fill-opacity=".45"/>`;
+    if (o.textos) s += `<text x="${x0 + w / 2}" y="${y0 + cj / 2 + 4}" text-anchor="middle" fill="#fff">cajón${({PEM: " · motor", PED: " · doble (dos paños)", PES: " · seguridad, motor"})[tipo.codigo.split("-").pop()] || ""}</text>`;
+    return s;
+  }
+  if (tipo.clase === "techo") {  // techo visto desde arriba: B = frente, A = salida; un cristal por módulo (05-12-2026)
+    const n = Math.max(1, tipo.hojas || 1), mw = w / n;
+    for (let i = 0; i < n; i++) {
+      const x = x0 + i * mw;
+      if (i) s += `<line x1="${x}" y1="${y0}" x2="${x}" y2="${y0 + h}" stroke="${o.col}" stroke-width="2"/>`;
+      s += `<rect x="${x + d}" y="${y0 + d}" width="${Math.max(0, mw - 2 * d)}" height="${Math.max(0, h - 2 * d)}" fill="none" stroke="${o.hoja}"/>` +
+           `<line x1="${x + mw * 0.3}" y1="${y0 + h * 0.62}" x2="${x + mw * 0.62}" y2="${y0 + h * 0.3}" stroke="${o.hoja}" stroke-opacity=".45"/>`;
+    }
+    if (o.textos) s += `<text x="${x0 + w / 2}" y="${y0 + h / 2 + 4}" text-anchor="middle" fill="#666">techo de ${n} módulo${n > 1 ? "s" : ""} (visto desde arriba)</text>`;
+    return s;
+  }
+  if (tipo.clase === "fijo") {  // fijo: solo el cristal dentro del marco, sin hojas (05-12-2026)
+    s += `<rect x="${x0 + d}" y="${y0 + d}" width="${Math.max(0, w - 2 * d)}" height="${Math.max(0, h - 2 * d)}" fill="none" stroke="${o.hoja}"/>` +
+         `<line x1="${x0 + w * 0.3}" y1="${y0 + h * 0.62}" x2="${x0 + w * 0.62}" y2="${y0 + h * 0.3}" stroke="${o.hoja}" stroke-opacity=".45"/>` +
+         `<line x1="${x0 + w * 0.42}" y1="${y0 + h * 0.7}" x2="${x0 + w * 0.7}" y2="${y0 + h * 0.42}" stroke="${o.hoja}" stroke-opacity=".45"/>` +
+         (o.textos ? `<text x="${x0 + w / 2}" y="${y0 + h - d - 8}" text-anchor="middle" fill="#666">fijo</text>` : "");
+    return s;
+  }
+  if (/-C1$/.test(tipo.codigo)) {  // corredera de 1 hoja y 1 carril (05-12-2026): la hoja es la mitad y corre por delante de la pared
+    const hw = w / 2, x = x0 + hw, yc = y0 + h / 2, l = Math.min(o.textos ? 14 : 10, hw / 4), xc = x + hw / 2;
+    s += `<rect x="${x + d}" y="${y0 + d}" width="${Math.max(0, hw - 2 * d)}" height="${Math.max(0, h - 2 * d)}" fill="none" stroke="${o.hoja}"/>` +
+         `<line x1="${xc + l}" y1="${yc}" x2="${xc - l}" y2="${yc}" stroke="${o.flecha}" stroke-width="2"/>` +
+         `<path d="M${xc - l} ${yc} l${l / 2} -${l / 3} v${2 * l / 3}z" fill="${o.flecha}"/>` +
+         (o.textos ? `<text x="${x0 + hw / 2}" y="${yc + 4}" text-anchor="middle" fill="#999">pared</text>` : "");
+    return s;
+  }
+  const n = Math.max(1, conN ? (+m.N || 2) : tipo.hojas), hw = w / n, yi = y0 + a1, hh = h - a1;
+  for (let i = 0; i < n; i++) {
+    const x = x0 + i * hw;
+    s += `<rect x="${x + d}" y="${yi + d}" width="${Math.max(0, hw - 2 * d)}" height="${Math.max(0, hh - 2 * d)}" fill="${/-TL1$/.test(tipo.codigo) ? "#dcd6cb" : "none"}" stroke="${o.hoja}"/>`;  // tapaluz: chapa
+    if (tipo.clase === "corredera") {
+      const yc = yi + hh / 2, dir = i % 2 ? -1 : 1, xc = x + hw / 2, l = Math.min(o.textos ? 14 : 10, hw / 4);
+      s += `<line x1="${xc - l * dir}" y1="${yc}" x2="${xc + l * dir}" y2="${yc}" stroke="${o.flecha}" stroke-width="2"/>` +
+           `<path d="M${xc + l * dir} ${yc} l${-l / 2 * dir} -${l / 3} v${2 * l / 3}z" fill="${o.flecha}"/>`;
+    } else {  // abatible: la punta del triángulo en el lado de la manecilla y los otros dos picos en las esquinas
+      // de las bisagras (09-12-2026, Valentín: «las líneas que se ven en la puerta están al revés, la punta del
+      // triángulo va en la manecilla y los bordes en las esquinas donde van las bisagras»)
+      const izq = n === 1 ? m.bisagras !== "der" : i % 2 === 0;
+      const bis = izq ? x + d : x + hw - d, otro = izq ? x + hw - d : x + d;
+      s += `<polyline points="${bis},${yi + d} ${otro},${yi + hh / 2} ${bis},${yi + hh - d}" fill="none" stroke="${o.triangulo}" stroke-dasharray="4 3"/>`;
+      // Manecilla (Valentín, 04-12-2026: «quiero que me pinte la manecilla en puerta»): en el lado
+      // contrario a las bisagras; en las de varias hojas, una por cada pareja de hojas, en la de la
+      // derecha o la de la izquierda según «Manecilla en la hoja» (y en la última si son impares).
+      const par = i % 2 === 0 ? i + 1 : i - 1, conPar = par < n;
+      if (n === 1 || !conPar || (m.manecilla === "izq" ? i < par : i > par)) {
+        const e = o.textos ? 1 : 0.6, puerta = tipo.clase === "puerta" || tipo.clase === "vaivén";
+        const ym = puerta ? Math.max(yi + hh * 0.3, yi + hh - 1050 * k) : yi + hh / 2;   // puerta: a 1,05 m del suelo
+        const xm = izq ? x + hw - d - 6 * e : x + d + 6 * e, dir = izq ? -1 : 1;           // la palanca mira a las bisagras
+        s += `<rect x="${xm - 2.5 * e}" y="${ym - 9 * e}" width="${5 * e}" height="${18 * e}" rx="${2 * e}" fill="${o.col}"/>` +
+             `<line x1="${xm}" y1="${ym - 4 * e}" x2="${xm + dir * 15 * e}" y2="${ym - 4 * e}" stroke="${o.col}" stroke-width="${3.5 * e}" stroke-linecap="round"/>`;
+      }
+    }
+  }
+  return s;
+}
+// Tapajuntas (Valentín, 05-12-2026: «un botón de añadir tapajuntas y poder elegir dónde ponerlos, a
+// veces no se ponen en todo el perímetro»). m.tapajuntas = {perfil, cara: exterior|interior|dos, lados: [...]}.
+// Va por fuera del contorno de verdad del conjunto (con las piezas añadidas; Valentín, 05-12-2026, con
+// una foto: «me dibujó los tapajuntas mal», cuando el conjunto no es un rectángulo). «Arriba» son todos
+// los tramos del contorno que miran hacia arriba, etc. Esquina hacia fuera: 45° y el tramo crece el ancho
+// del tapajuntas; esquina hacia dentro: 45° sin crecer; si el tramo de al lado no lleva, corte recto.
+// Igual que calculo.contorno_tapajuntas (que saca los cortes).
+const LADOS_TJ = [["arriba", "Arriba"], ["abajo", "Abajo"], ["izquierda", "Izquierda"], ["derecha", "Derecha"]];
+const DIR_TJ = {arriba: [0, -1], abajo: [0, 1], izquierda: [-1, 0], derecha: [1, 0]};
+const horizTJ = l => l === "arriba" || l === "abajo";
+function ladosTJ(m) {
+  const tj = m && m.tapajuntas;
+  const p = tj && (DATOS?.tapajuntas || []).find(x => x.codigo === tj.perfil);
+  return {w: tj ? (p ? (p.ancho || 40) : 70) : 0,  // sin ancho conocido (1461): 40 solo para dibujarlo
+          lados: tj && Array.isArray(tj.lados) ? tj.lados : LADOS_TJ.map(([k]) => k),
+          quitados: tj && Array.isArray(tj.quitados) ? tj.quitados.map(Number) : []};
+}
+// Tramos del contorno numerados 1, 2, 3… siguiendo el borde como las agujas del reloj, empezando por el
+// de arriba a la izquierda (Valentín, 05-12-2026: «lo más fácil es numerarlos y que yo pudiera quitar los
+// que no necesitara»). Igual que calculo.contorno_tapajuntas.
+function contornoTJ(piezas) {
+  const xs = unicos(piezas.flatMap(p => [p.x, p.x + p.w])).sort((a, b) => a - b);
+  const ys = unicos(piezas.flatMap(p => [p.y, p.y + p.h])).sort((a, b) => a - b);
+  const dentro = (i, j) => i >= 0 && j >= 0 && i < xs.length - 1 && j < ys.length - 1 && piezas.some(p => {
+    const cx = (xs[i] + xs[i + 1]) / 2, cy = (ys[j] + ys[j + 1]) / 2;
+    return cx > p.x && cx < p.x + p.w && cy > p.y && cy < p.y + p.h;
+  });
+  const bruto = [];
+  for (let i = 0; i < xs.length - 1; i++) for (let j = 0; j < ys.length - 1; j++) {
+    if (!dentro(i, j)) continue;
+    if (!dentro(i, j - 1)) bruto.push({lado: "arriba", c: ys[j], a: xs[i], b: xs[i + 1]});
+    if (!dentro(i, j + 1)) bruto.push({lado: "abajo", c: ys[j + 1], a: xs[i], b: xs[i + 1]});
+    if (!dentro(i - 1, j)) bruto.push({lado: "izquierda", c: xs[i], a: ys[j], b: ys[j + 1]});
+    if (!dentro(i + 1, j)) bruto.push({lado: "derecha", c: xs[i + 1], a: ys[j], b: ys[j + 1]});
+  }
+  bruto.sort((p, q) => p.lado.localeCompare(q.lado) || p.c - q.c || p.a - q.a);
+  const segs = [];
+  for (const t of bruto) {
+    const u = segs[segs.length - 1];
+    if (u && u.lado === t.lado && u.c === t.c && Math.abs(u.b - t.a) < 1e-6) u.b = t.b; else segs.push({...t});
+  }
+  // recorrido como las agujas del reloj: punto de salida y de llegada de cada tramo
+  const cerca = (p, q) => Math.abs(p[0] - q[0]) < 1e-6 && Math.abs(p[1] - q[1]) < 1e-6;
+  for (const t of segs) {
+    const A_ = horizTJ(t.lado) ? [t.a, t.c] : [t.c, t.a], B_ = horizTJ(t.lado) ? [t.b, t.c] : [t.c, t.b];
+    [t.sale, t.llega] = t.lado === "arriba" || t.lado === "derecha" ? [A_, B_] : [B_, A_];
+  }
+  const orden = [], quedan = new Set(segs);
+  while (quedan.size) {
+    let t = [...quedan].filter(x => x.lado === "arriba").sort((p, q) => p.c - q.c || p.a - q.a)[0] || [...quedan][0];
+    while (t && quedan.has(t)) { quedan.delete(t); orden.push(t); t = [...quedan].find(x => cerca(x.sale, t.llega)); }
+  }
+  orden.forEach((t, i) => t.n = i + 1);
+  for (const t of orden) {
+    const hz = horizTJ(t.lado);
+    t.puntas = [t.a, t.b].map((v, e) => {
+      const pt = hz ? [v, t.c] : [t.c, v];
+      const o = orden.find(o => horizTJ(o.lado) !== hz && (cerca(o.sale, pt) || cerca(o.llega, pt)));
+      if (!o) return {vecino: 0, fuera: true};
+      const d = DIR_TJ[o.lado][hz ? 0 : 1];
+      return {vecino: o.n, fuera: e === 0 ? d < 0 : d > 0};
+    });
+  }
+  return orden;
+}
+// Trapecios del tapajuntas en mm (mismas coordenadas que colocar()); activo = lleva tapajuntas
+function tramosTJ(piezas, tj) {
+  if (!tj.w) return [];
+  const w = tj.w, segs = contornoTJ(piezas);
+  const activo = t => tj.lados.includes(t.lado) && !tj.quitados.includes(t.n);
+  const act = new Set(segs.filter(activo).map(t => t.n));
+  return segs.map(t => {
+    const hz = horizTJ(t.lado), [nx, ny] = DIR_TJ[t.lado], [dx, dy] = hz ? [1, 0] : [0, 1];
+    const e = t.puntas.map(p => act.has(t.n) && act.has(p.vecino) ? (p.fuera ? 1 : -1) : 0);
+    const P0 = hz ? [t.a, t.c] : [t.c, t.a], P1 = hz ? [t.b, t.c] : [t.c, t.b];
+    const q = [P0, P1, [P1[0] + nx * w + dx * e[1] * w, P1[1] + ny * w + dy * e[1] * w],
+                       [P0[0] + nx * w - dx * e[0] * w, P0[1] + ny * w - dy * e[0] * w]];
+    return {n: t.n, lado: t.lado, q, activo: act.has(t.n), largo: t.b - t.a, centro: [(P0[0] + P1[0]) / 2 + nx * w / 2, (P0[1] + P1[1]) / 2 + ny * w / 2]};
+  });
+}
+// o: {fino, numeros, quitados (dibujar en discontinuo los que no llevan)}
+function tapajuntasSVG(tramos, x0, y0, k, o = {}) {
+  const est = `fill="#c9d3dc" stroke="#6b7c8c" stroke-width="${o.fino ? 0.6 : 1}"`;
+  const pts = q => q.map(([x, y]) => `${x0 + x * k},${y0 + y * k}`).join(" ");
+  let s = tramos.filter(t => t.activo).map(t => `<polygon points="${pts(t.q)}" ${est}/>`).join("");
+  if (o.quitados) s += tramos.filter(t => !t.activo).map(t => `<polygon points="${pts(t.q)}" fill="none" stroke="#b0b8c0" stroke-dasharray="3 3"/>`).join("");
+  if (o.numeros) s += tramos.filter(t => t.activo || o.quitados).map(t => {
+    const cx = x0 + t.centro[0] * k, cy = y0 + t.centro[1] * k;
+    return `<g${o.quitados ? ` data-tj-n="${t.n}" style="cursor:pointer"><title>${t.activo ? "Quitar" : "Poner"} el tapajuntas ${t.n}</title>` : ">"}` +
+           `<circle cx="${cx}" cy="${cy}" r="7.5" fill="${t.activo ? "#34495e" : "#fff"}" stroke="#34495e"/>` +
+           `<text x="${cx}" y="${cy + 3.5}" text-anchor="middle" font-size="10" font-weight="700" fill="${t.activo ? "#fff" : "#34495e"}">${t.n}</text></g>`;
+  }).join("");
+  return s;
+}
+// Enmarcado de tubo (05-12-2026): por fuera del contorno, como los tapajuntas, con la vista del tubo.
+// En el enmarcado solo (clase «enmarcado") A y B ya son la medida de fuera: lo dibuja ventanaSVG.
+function ladosEnm(m, tipo) {
+  const en = m && m.enmarcado;
+  return {w: en && en.perfil && tipo?.clase !== "enmarcado" ? (+en.vista || vistaTubo(en.perfil)) : 0,
+          lados: en && Array.isArray(en.lados) ? en.lados : LADOS_TJ.map(([k]) => k), quitados: []};
+}
+function vistaTubo(codigo) {
+  const p = (DATOS?.perfiles_union || []).find(x => x.codigo === codigo), d = p && p.descripcion.match(/(\d+)\s*[x*]\s*(\d+)/);
+  return d ? Math.min(+d[1], +d[2]) : 20;
+}
+function enmarcadoSVG(tramos, x0, y0, k, fino) {
+  const pts = q => q.map(([x, y]) => `${x0 + x * k},${y0 + y * k}`).join(" ");
+  return tramos.filter(t => t.activo).map(t => `<polygon points="${pts(t.q)}" fill="#8d7aa8" fill-opacity=".55" stroke="#4b3b63" stroke-width="${fino ? 0.6 : 1}"/>`).join("");
+}
+// Caja que ocupa todo: conjunto + tapajuntas (mm)
+function cajaTJ(c, tramos) {
+  const P = tramos.flatMap(t => t.q).concat([[0, 0], [c.ancho, c.alto]]);
+  return {x1: Math.min(...P.map(p => p[0])), y1: Math.min(...P.map(p => p[1])), x2: Math.max(...P.map(p => p[0])), y2: Math.max(...P.map(p => p[1]))};
+}
+// Piezas añadidas (Valentín, 04-12-2026): cada una va pegada a un lado de otra pieza.
+// anexos: [{tipo (objeto), m (medidas), donde: derecha|izquierda|arriba|abajo, junto: nº de pieza (0 = la principal),
+// alinear: arriba|abajo (si va al lado) o izquierda|derecha (si va arriba o abajo)}] → rectángulos en mm.
+function colocar(tipo, m, anexos = []) {
+  const tam = (t, mm_) => ({w: (+mm_.B || 0) + ((t?.medidas || []).includes("N") ? 0 : (+mm_.B1 || 0)), h: (+mm_.A || 0) + (+mm_.A1 || 0)});
+  const piezas = [{tipo, m, x: 0, y: 0, ...tam(tipo, m)}];
+  for (const a of anexos) {
+    const r = piezas[Math.min(+a.junto || 0, piezas.length - 1)], t = tam(a.tipo, a.m);
+    let x = r.x, y = r.y;
+    if (a.donde === "derecha" || a.donde === "izquierda") {
+      x = a.donde === "derecha" ? r.x + r.w : r.x - t.w;
+      y = a.alinear === "abajo" ? r.y + r.h - t.h : r.y;
+    } else {
+      y = a.donde === "abajo" ? r.y + r.h : r.y - t.h;
+      x = a.alinear === "derecha" ? r.x + r.w - t.w : r.x;
+    }
+    piezas.push({tipo: a.tipo, m: a.m, x, y, ...t, donde: a.donde, junto: +a.junto || 0});
+  }
+  const x0 = Math.min(...piezas.map(p => p.x)), y0 = Math.min(...piezas.map(p => p.y));
+  for (const p of piezas) { p.x -= x0; p.y -= y0; }
+  return {piezas, ancho: Math.max(...piezas.map(p => p.x + p.w)), alto: Math.max(...piezas.map(p => p.y + p.h))};
+}
+// Dibujo con cotas. Con «puntos», un ＋ en cada lado de cada pieza para elegir dónde añadir otra.
+function dibujo(tipo, m, ancho = 340, anexos = [], puntos = false) {
+  if (!tipo || tipo.clase === "herrajes") return "";  // herrajes sueltos: sin dibujo
+  const c = colocar(tipo, m, anexos), B = c.ancho, A = c.alto;
+  if (B <= 0 || A <= 0 || c.piezas.some(p => p.w <= 0 || p.h <= 0)) return "";
+  const tramos = tramosTJ(c.piezas, ladosTJ(m)), tramosE = tramosTJ(c.piezas, ladosEnm(m, tipo));
+  const cj = cajaTJ(c, tramos.filter(t => t.activo || m === actual).concat(tramosE.filter(t => t.activo))), mar = puntos ? 18 : 10;
+  const Bt = cj.x2 - cj.x1, At = cj.y2 - cj.y1;
+  const k = Math.min((ancho - 60 - mar) / Bt, 260 / At), w = B * k, h = A * k;
+  const x0 = mar - cj.x1 * k, y0 = mar - cj.y1 * k;
+  const W = Bt * k + 60 + mar, H = At * k + 45 + mar, dy = (cj.y2 - A) * k, dx = (cj.x2 - B) * k;
+  let s = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="font:11px sans-serif">` + enmarcadoSVG(tramosE, x0, y0, k) + tapajuntasSVG(tramos, x0, y0, k, {numeros: true, quitados: m === actual});
+  const varias = c.piezas.length > 1;
+  c.piezas.forEach((p, i) => {
+    s += ventanaSVG(p.tipo, p.m, x0 + p.x * k, y0 + p.y * k, k, {col:"#333", fondo:"#eef5fb", hoja:"#555", flecha:"#1f4e79", triangulo:"#999", ins:4, textos:true});
+    if (varias) s += `<text x="${x0 + (p.x + p.w / 2) * k}" y="${y0 + (p.y + p.h) * k - 6}" text-anchor="middle" fill="#8a4b08" font-size="10">` +
+                     `${i + 1} · ${mm(p.w)}×${mm(p.h)}</text>`;
+  });
+  s += `<line x1="${x0}" y1="${y0 + h + dy + 15}" x2="${x0 + w}" y2="${y0 + h + dy + 15}" stroke="#1f4e79"/>` +
+       `<text x="${x0 + w / 2}" y="${y0 + h + dy + 30}" text-anchor="middle" fill="#1f4e79">${mm(B)}</text>` +
+       `<line x1="${x0 + w + dx + 15}" y1="${y0}" x2="${x0 + w + dx + 15}" y2="${y0 + h}" stroke="#1f4e79"/>` +
+       `<text x="${x0 + w + dx + 20}" y="${y0 + h / 2}" fill="#1f4e79">${mm(A)}</text>`;
+  if (puntos) c.piezas.forEach((p, i) => {
+    const px = x0 + p.x * k, py = y0 + p.y * k, pw = p.w * k, ph = p.h * k;
+    for (const [lado, cx, cy] of [["izquierda", px, py + ph / 2], ["derecha", px + pw, py + ph / 2], ["arriba", px + pw / 2, py], ["abajo", px + pw / 2, py + ph]])
+      s += `<g class=punto data-anadir="${i}:${lado}" style="cursor:pointer"><title>Añadir ${lado === "arriba" || lado === "abajo" ? lado : "a la " + lado} de la pieza ${i + 1}</title>` +
+           `<circle cx="${cx}" cy="${cy}" r="11" fill="#e8892b" stroke="#fff" stroke-width="2"/>` +
+           `<text x="${cx}" y="${cy + 5}" text-anchor="middle" fill="#fff" font-size="16" font-weight="700">+</text></g>`;
+  });
+  return s + "</svg>";
+}
