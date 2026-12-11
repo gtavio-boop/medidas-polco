@@ -172,8 +172,9 @@ function ventanaSVG(tipo, m, x0, y0, k, o) {
 // veces no se ponen en todo el perímetro»). m.tapajuntas = {perfil, cara: exterior|interior|dos, lados: [...]}.
 // Va por fuera del contorno de verdad del conjunto (con las piezas añadidas; Valentín, 05-12-2026, con
 // una foto: «me dibujó los tapajuntas mal», cuando el conjunto no es un rectángulo). «Arriba» son todos
-// los tramos del contorno que miran hacia arriba, etc. Esquina hacia fuera: 45° y el tramo crece el ancho
-// del tapajuntas; esquina hacia dentro: 45° sin crecer; si el tramo de al lado no lleva, corte recto.
+// los tramos del contorno que miran hacia arriba, etc. El tapajuntas monta 10 mm sobre el perfil (norma de
+// Polco, 11-12-2026): los cortes los saca calculo.py (esquina hacia fuera + ancho − 10; hacia dentro + 10; recto
+// si el tramo de al lado no lleva). El dibujo lo pone por fuera del marco, sin el solape.
 // Igual que calculo.contorno_tapajuntas (que saca los cortes).
 const LADOS_TJ = [["arriba", "Arriba"], ["abajo", "Abajo"], ["izquierda", "Izquierda"], ["derecha", "Derecha"]];
 const DIR_TJ = {arriba: [0, -1], abajo: [0, 1], izquierda: [-1, 0], derecha: [1, 0]};

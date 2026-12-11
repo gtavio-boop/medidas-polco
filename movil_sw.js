@@ -1,4 +1,4 @@
-const CACHE = "medidas-polco-9";
+const CACHE = "medidas-polco-10";
 const ARCHIVOS = ["movil.html", "movil_datos.json", "movil_dibujo.js", "movil_manifest.json", "logo_polco_amarillo.png",
                   "icono_polco_180.png", "icono_polco_512.png"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(ARCHIVOS))); self.skipWaiting(); });

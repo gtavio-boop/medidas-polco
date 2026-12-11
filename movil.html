@@ -105,6 +105,7 @@
 const GUARDA = "polco_obras_movil", QUIEN = "polco_quien_mide", VER_DIBUJO = "polco_ver_dibujo";
 const verDibujo = () => localStorage.getItem(VER_DIBUJO) !== "no";
 let DATOS = null, obras = [], vista = {p: "lista"};
+const grapaTJ = cod => ((DATOS?.tapajuntas || []).find(x => x.codigo === cod) || {}).grapa || "";
 let actual = null;  // el hueco que se dibuja (lo usa el dibujo del ordenador para enseñar los tapajuntas que no lleva)
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -121,9 +122,21 @@ const CATEGORIAS = [  // las mismas del programa del ordenador: [clave, botón, 
   ["cristales", "Cristal", ["cristal"], "Cristal suelto (cambio o rotura)", true, false],  // 07-12-2026
   ["herrajes", "Herrajes", ["herrajes"], "Herrajes sueltos", false, false],
 ];
-// Orden de las series de Gustavo (07-12-2026), como en el programa del ordenador
-const SERIES_PREFERIDAS = ["AL14", "AL15", "ALB2", "AL7", "AL9", "AL16", "AL29", "AL13", "AL67RPT", "AL19RPT"];
-const ordenSeries = l => [...SERIES_PREFERIDAS.filter(x => l.includes(x)), ...l.filter(x => !SERIES_PREFERIDAS.includes(x))];
+// Las series que trabaja Gustavo (11-12-2026, Valentín: «AL7 AL9 AL16 AL29 AL67RPT esos son abisagradas, en corredera
+// AL15 AL14, AL19RPT y AL13 para persianas, esos son los que utiliza gustavo, ponmelos primeros y en otro color, en
+// principio deja los otros»): primero y en verde, en un grupo «★ Las que usa Gustavo»; las demás debajo, en «Otras».
+// Con grupos (optgroup) se ve igual en Windows y en el Mac (allí la lista no deja poner color a cada línea).
+const SERIES_PREFERIDAS = ["AL7", "AL9", "AL16", "AL29", "AL67RPT", "AL15", "AL14", "AL19RPT", "AL13"];
+const ordenSeries = lista => [...SERIES_PREFERIDAS.filter(x => lista.includes(x)), ...lista.filter(x => !SERIES_PREFERIDAS.includes(x))];
+const COLOR_GUSTAVO = "#1e7a3c";
+function opcionesSeries(lista, elegida) {
+  const op = s => `<option value="${esc(s)}"${s === elegida ? " selected" : ""}${SERIES_PREFERIDAS.includes(s) ? ` style="color:${COLOR_GUSTAVO};font-weight:600"` : ""}>${SERIES_PREFERIDAS.includes(s) ? "★ " : ""}${esc(s)}</option>`;
+  const suyas = ordenSeries(lista).filter(s => SERIES_PREFERIDAS.includes(s)), otras = lista.filter(s => !SERIES_PREFERIDAS.includes(s));
+  if (!suyas.length || !otras.length) return ordenSeries(lista).map(op).join("");
+  return `<optgroup label="Las que usa Gustavo">${suyas.map(op).join("")}</optgroup><optgroup label="Otras">${otras.map(op).join("")}</optgroup>`;
+}
+// el desplegable en verde cuando está elegida una de Gustavo
+const colorSerie = sel => { if (sel) sel.style.color = SERIES_PREFERIDAS.includes(sel.value) ? COLOR_GUSTAVO : ""; };
 const primerTipo = clases => { const ts = DATOS.tipos.filter(t => clases.includes(t.clase));
   const s = ordenSeries([...new Set(ts.map(t => t.serie))])[0]; return ts.find(t => t.serie === s); };
 
@@ -412,7 +425,7 @@ function pintarHueco() {
       (clave === "herrajes" ? "" : `<div class="tarjeta dibujo" id="dib"${verDibujo() ? "" : " hidden"}></div>`);
     // 1 · ventana o puerta
     html += `<div class="tarjeta">${cab(titulo)}` +
-      (series.length > 1 || clave !== "herrajes" ? `<label>Serie</label><select data-k="serie">${opc(series.map(s => [s, s]), t.serie)}</select>` : "") +
+      (series.length > 1 || clave !== "herrajes" ? `<label>Serie</label><select data-k="serie"${SERIES_PREFERIDAS.includes(t.serie) ? ` style="color:${COLOR_GUSTAVO}"` : ""}>${opcionesSeries(series, t.serie)}</select>` : "") +
       (tipos.length > 1 ? `<label>Tipo</label><select data-k="tipo">${opc(tipos.map(x => [x.codigo, `${x.descripcion} (${x.codigo})`]), h.tipo)}</select>` : "") +
       `<div class="gris" style="margin-top:6px">${esc(t.titulo)}</div>` +
       camposSentido(t, h, "") + camposMedidas(t, h.medidas, "") +
@@ -440,7 +453,7 @@ function pintarHueco() {
           return `<div class="anexo"><div class="anexo-cab"><b>Pieza ${i + 2}</b><button type="button" class="quitar" data-quitar-anexo="${i}">✕ Quitar</button></div>` +
             `<div class="fila"><div><label>Va</label><select data-k="${pre}donde">${opc(Object.entries(DONDE), a.donde)}</select></div>` +
             `<div><label>de la pieza</label><select data-k="${pre}junto">${opc(Array.from({length: i + 1}, (_, n) => [String(n), String(n + 1)]), String(a.junto))}</select></div></div>` +
-            `<label>Serie</label><select data-k="${pre}serie">${opc(ordenSeries(unicos(DATOS.tipos.map(x => x.serie))).map(s => [s, s]), ta.serie)}</select>` +
+            `<label>Serie</label><select data-k="${pre}serie"${SERIES_PREFERIDAS.includes(ta.serie) ? ` style="color:${COLOR_GUSTAVO}"` : ""}>${opcionesSeries(unicos(DATOS.tipos.map(x => x.serie)), ta.serie)}</select>` +
             `<label>Tipo</label><select data-k="${pre}tipo">${opc(DATOS.tipos.filter(x => x.serie === ta.serie).map(x => [x.codigo, `${x.descripcion} (${x.codigo})`]), a.tipo)}</select>` +
             camposSentido(ta, a, pre) + camposMedidas(ta, a, pre) +
             `<label>Alineada por</label><select data-k="${pre}alinear">${opc(lateral ? [["arriba", "arriba"], ["abajo", "abajo (suelo)"]] : [["izquierda", "la izquierda"], ["derecha", "la derecha"]], a.alinear)}</select>` +
@@ -453,6 +466,8 @@ function pintarHueco() {
           html += `<div class="anexo"><div class="anexo-cab"><b>Tapajuntas</b><button type="button" class="quitar" id="b-quitar-tj">✕ Quitar</button></div>` +
             `<label>Perfil</label><select data-k="tj.perfil">${opc((DATOS.tapajuntas || []).map(x => [x.codigo, `${x.codigo} · ${x.nombre}`]), tj.perfil)}</select>` +
             `<label>Por</label><select data-k="tj.cara">${opc([["exterior", "fuera"], ["interior", "dentro"], ["dos", "fuera y dentro"]], tj.cara)}</select>` +
+            // grapa standard o mínima en los de grapa de plástico, como en el ordenador (Valentín, 11-12-2026)
+            (grapaTJ(tj.perfil) ? `<label>Grapa</label><select data-k="tj.grapa">${opc([["standard", "standard (monta 10 mm)"], ["minima", "mínima (monta 4 mm)"]], tj.grapa || grapaTJ(tj.perfil))}</select>` : "") +
             // cuáles lleva, por los números del dibujo, como en el ordenador (07-12-2026, Valentín: «mira como salen los tapajuntas»)
             `<label>Cuáles lleva <span style="font-weight:400">(los números del dibujo; también puedes pulsar el número en el dibujo)</span></label>` +
             `<div class="casillas">${tramosHueco().map(x => `<label class="casilla"><input type="checkbox" data-k="tj.n.${x.n}"${x.activo ? " checked" : ""}> ` +
@@ -553,6 +568,7 @@ function pintarHueco() {
       const x = m[1] === "tj" ? h.tapajuntas : h.enmarcado, l = new Set(x.lados);
       v ? l.add(m[2]) : l.delete(m[2]); x.lados = LADOS.map(([q]) => q).filter(q => l.has(q)); return false;
     }
+    if (k === "tj.perfil") { h.tapajuntas.perfil = v; if (grapaTJ(v)) h.tapajuntas.grapa = grapaTJ(v); else delete h.tapajuntas.grapa; return true; }
     if ((m = k.match(/^(tj|en)\.(\w+)$/))) { (m[1] === "tj" ? h.tapajuntas : h.enmarcado)[m[2]] = v; return false; }
     if ((m = k.match(/^a(\d+)\.(.+)$/))) {
       const a = h.anexos[+m[1]], q = m[2];
