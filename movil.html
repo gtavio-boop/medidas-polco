@@ -12,12 +12,12 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="Medidas Polco">
+<meta name="apple-mobile-web-app-title" content="POLCO">
 <link rel="manifest" href="movil_manifest.json">
 <link rel="icon" href="icono_polco_180.png">
 <!-- icono cuadrado con fondo blanco: el iPhone pone negro lo transparente y deforma lo que no es cuadrado (07-12-2026) -->
 <link rel="apple-touch-icon" href="icono_polco_180.png">
-<title>Medidas Polco</title>
+<title>POLCO</title>
 <style>
   :root { --amarillo:#f5c400; --fondo:#f1f4f8; --borde:#d8dfe8; --texto:#1f2a37; --suave:#6b7685; --verde:#1f8a5b; --rojo:#c0392b; }
   * { box-sizing:border-box; }
@@ -93,7 +93,7 @@
 </style>
 </head>
 <body>
-<header><img src="logo_polco_amarillo.png" alt=""><h1 id="titulo">Medidas Polco</h1><button id="b-dibujo" hidden>📐 Dibujo</button><button id="b-volver" hidden>‹ Volver</button></header>
+<header><img src="logo_polco_amarillo.png" alt=""><h1 id="titulo">POLCO</h1><button id="b-dibujo" hidden>📐 Dibujo</button><button id="b-volver" hidden>‹ Volver</button></header>
 <main id="pantalla"></main>
 <div id="visor" class="visor" hidden><img alt=""><p></p><span>Toca para cerrar</span></div>
 <div class="abajo" id="abajo"></div>
@@ -208,7 +208,7 @@ function pintar() {
 // El nombre de quien mide se pide una vez, al abrir la app por primera vez, y se queda para siempre
 // (07-12-2026, Valentín: «que el nombre de quien toma las medidas se ponga cuando se instala la app. y que se quede para siempre»)
 function pintarBienvenida() {
-  $("#titulo").textContent = "Medidas Polco";
+  $("#titulo").textContent = "POLCO";
   $("#b-volver").hidden = true;
   $("#pantalla").innerHTML =
     `<div class="tarjeta"><h3 style="margin:0 0 6px">👋 Bienvenido</h3>
@@ -228,7 +228,7 @@ function pintarBienvenida() {
 }
 
 function pintarLista() {
-  $("#titulo").textContent = "Medidas Polco";
+  $("#titulo").textContent = "POLCO";
   const quien = localStorage.getItem(QUIEN) || "";
   $("#pantalla").innerHTML =
     `<p class="gris" style="margin:2px 4px 10px">Medidas de <b>${esc(quien)}</b> · <a href="#" id="b-cambiar-quien" style="color:var(--suave)">cambiar</a></p>` +
