@@ -156,7 +156,11 @@ function ventanaSVG(tipo, m, x0, y0, k, o) {
       // Bisagras (11-12-2026, Valentín: «quiero que en las puertas y ventanas se dibujen las bisagras»): en el lado de
       // las bisagras, tantas como pone el cálculo: puertas 3 por hoja; ventanas 2 por hoja; hojas del medio (3 o más
       // hojas) 2 hasta 1,50 m de alto y 1 más cada 25 cm (Gustavo, 07-12-2026). Las de vaivén no llevan (pivotes).
-      if (tipo.clase !== "vaivén") {
+      // Vista desde dentro / desde fuera (11-12-2026, Valentín: «que las bisagras se vean solo en el lado que se ven»):
+      // si abre hacia dentro, solo en la vista desde dentro; si abre hacia fuera, solo en la de fuera.
+      const abreFuera = /-TL1$/.test(tipo.codigo) || (tipo.apertura ? m.apertura === "exterior" : m.abre === "fuera");
+      const seVen = !o.vista || (o.vista === "fuera") === abreFuera;
+      if (tipo.clase !== "vaivén" && seVen) {
         const medio = n > 2 && i > 0 && i < n - 1, altoMm = +m.A || 0;  // A = alto de la hoja (A1 va aparte)
         const nb = tipo.clase === "puerta" ? 3 : medio ? 2 + Math.max(0, Math.ceil((altoMm - 1500) / 250)) : 2;
         const e = o.textos ? 1 : 0.6, bw = 5 * e, bh = Math.min(16 * e, (hh - 2 * d) / (nb * 2.2));
@@ -170,8 +174,9 @@ function ventanaSVG(tipo, m, x0, y0, k, o) {
       // contrario a las bisagras; en las de varias hojas, una por cada pareja de hojas, en la de la
       // derecha o la de la izquierda según «Manecilla en la hoja» (y en la última si son impares).
       const par = i % 2 === 0 ? i + 1 : i - 1, conPar = par < n;
-      if (n === 1 || !conPar || (m.manecilla === "izq" ? i < par : i > par)) {
-        const e = o.textos ? 1 : 0.6, puerta = tipo.clase === "puerta" || tipo.clase === "vaivén";
+      const puertaM = tipo.clase === "puerta" || tipo.clase === "vaivén";
+      if ((o.vista !== "fuera" || puertaM) && (n === 1 || !conPar || (m.manecilla === "izq" ? i < par : i > par))) {
+        const e = o.textos ? 1 : 0.6, puerta = puertaM;
         const ym = puerta ? Math.max(yi + hh * 0.3, yi + hh - 1050 * k) : yi + hh / 2;   // puerta: a 1,05 m del suelo
         const xm = izq ? x + hw - d - 6 * e : x + d + 6 * e, dir = izq ? -1 : 1;           // la palanca mira a las bisagras
         s += `<rect x="${xm - 2.5 * e}" y="${ym - 9 * e}" width="${5 * e}" height="${18 * e}" rx="${2 * e}" fill="${o.col}"/>` +
@@ -330,7 +335,7 @@ function colocar(tipo, m, anexos = []) {
   return {piezas, ancho: Math.max(...piezas.map(p => p.x + p.w)), alto: Math.max(...piezas.map(p => p.y + p.h))};
 }
 // Dibujo con cotas. Con «puntos», un ＋ en cada lado de cada pieza para elegir dónde añadir otra.
-function dibujo(tipo, m, ancho = 340, anexos = [], puntos = false) {
+function dibujo(tipo, m, ancho = 340, anexos = [], puntos = false, vista = "") {
   if (!tipo || tipo.clase === "herrajes") return "";  // herrajes sueltos: sin dibujo
   const c = colocar(tipo, m, anexos), B = c.ancho, A = c.alto;
   if (B <= 0 || A <= 0 || c.piezas.some(p => p.w <= 0 || p.h <= 0)) return "";
@@ -343,7 +348,7 @@ function dibujo(tipo, m, ancho = 340, anexos = [], puntos = false) {
   let s = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="font:11px sans-serif">` + enmarcadoSVG(tramosE, x0, y0, k) + tapajuntasSVG(tramos, x0, y0, k, {numeros: true, quitados: m === actual});
   const varias = c.piezas.length > 1;
   c.piezas.forEach((p, i) => {
-    s += ventanaSVG(p.tipo, p.m, x0 + p.x * k, y0 + p.y * k, k, {col:"#333", fondo:"#eef5fb", hoja:"#555", flecha:"#1f4e79", triangulo:"#999", ins:4, textos:true});
+    s += ventanaSVG(p.tipo, p.m, x0 + p.x * k, y0 + p.y * k, k, {col:"#333", fondo:"#eef5fb", hoja:"#555", flecha:"#1f4e79", triangulo:"#999", ins:4, textos:true, vista});
     if (varias) s += `<text x="${x0 + (p.x + p.w / 2) * k}" y="${y0 + (p.y + p.h) * k - 6}" text-anchor="middle" fill="#8a4b08" font-size="10">` +
                      `${i + 1} · ${mm(p.w)}×${mm(p.h)}</text>`;
   });
@@ -358,5 +363,31 @@ function dibujo(tipo, m, ancho = 340, anexos = [], puntos = false) {
            `<circle cx="${cx}" cy="${cy}" r="11" fill="#e8892b" stroke="#fff" stroke-width="2"/>` +
            `<text x="${cx}" y="${cy + 5}" text-anchor="middle" fill="#fff" font-size="16" font-weight="700">+</text></g>`;
   });
-  return s + "</svg>";
+  return vista === "fuera" ? espejoSVG(s + "</svg>", W) : s + "</svg>";
+}
+// La vista desde fuera es la de dentro en espejo (lo de la izquierda pasa a la derecha); los textos se sacan del
+// espejo y se ponen en su sitio para que se lean bien.
+function espejoSVG(svg, W) {
+  const i = svg.indexOf(">") + 1, j = svg.lastIndexOf("</svg>"), textos = [];
+  const dentro = svg.slice(i, j).replace(/<text\b([^>]*)>([\s\S]*?)<\/text>/g, (_, at, txt) => {
+    const x = +((at.match(/\bx="([-\d.e]+)"/) || [])[1] || 0), anc = (at.match(/text-anchor="(\w+)"/) || [])[1] || "start";
+    const nuevo = anc === "middle" ? "middle" : anc === "end" ? "start" : "end";
+    let a = at.replace(/\bx="[-\d.e]+"/, `x="${W - x}"`);
+    a = /text-anchor=/.test(a) ? a.replace(/text-anchor="\w+"/, `text-anchor="${nuevo}"`) : a + ` text-anchor="${nuevo}"`;
+    textos.push(`<text${a}>${txt}</text>`); return "";
+  });
+  return svg.slice(0, i) + `<g transform="translate(${W},0) scale(-1,1)">${dentro}</g>` + textos.join("") + "</svg>";
+}
+// Puertas y ventanas abisagradas: dos dibujos, visto desde dentro y visto desde fuera (11-12-2026, Valentín: «quiero que
+// salgan los dos dibujos visto desde dentro y visto desde fuera»). Lo demás, un dibujo como siempre.
+function dibujoVistas(tipo, m, ancho = 340, anexos = [], puntos = false) {
+  const conVistas = t => t && ["ventana", "puerta", "vaivén"].includes(t.clase);
+  if (!conVistas(tipo) && !anexos.some(a => conVistas(a.tipo))) return dibujo(tipo, m, ancho, anexos, puntos);
+  const d = dibujo(tipo, m, ancho, anexos, puntos, "dentro"), f = dibujo(tipo, m, ancho, anexos, false, "fuera");
+  if (!d) return "";
+  // Uno al lado del otro; si no caben, se encogen los dos (el SVG tiene viewBox).
+  const fig = (titulo, svg) => `<div style="flex:1 1 0;min-width:0;text-align:center"><div style="font:600 12px sans-serif;color:#1f4e79;margin-bottom:2px">${titulo}</div>` +
+                               svg.replace('style="font:11px sans-serif"', 'style="max-width:100%;height:auto;font:11px sans-serif"') + `</div>`;
+  return `<div class="vistas" style="display:flex;gap:8px;justify-content:center;align-items:flex-start">` +
+         fig("Visto desde dentro", d) + fig("Visto desde fuera", f) + "</div>";
 }

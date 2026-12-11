@@ -537,7 +537,7 @@ function pintarHueco() {
     actual = {...h.medidas, bisagras: h.bisagras, manecilla: h.manecilla, abre: h.abre, apertura: h.apertura, tapajuntas: h.tapajuntas, enmarcado: h.enmarcado};
     const anexos = (h.anexos || []).filter(a => tipoDe(a.tipo)).map(a => ({tipo: tipoDe(a.tipo), m: a, donde: a.donde, junto: a.junto, alinear: a.alinear}));
     let svg = "";
-    try { svg = dibujo(t, actual, Math.min(560, caja.clientWidth || 340), anexos); } catch (e) { svg = ""; }
+    try { svg = dibujoVistas(t, actual, Math.min(560, caja.clientWidth || 340) / 2 + 20, anexos); } catch (e) { svg = ""; }
     caja.innerHTML = svg || `<div class="gris" style="text-align:center;padding:14px 0">Pon el ancho y el alto para ver el dibujo</div>`;
     caja.onclick = e => {  // pulsar un número del tapajuntas en el dibujo lo quita o lo pone
       const g = e.target.closest("[data-tj-n]"); if (!g || !h.tapajuntas) return;
