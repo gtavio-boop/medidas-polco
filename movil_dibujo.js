@@ -153,6 +153,19 @@ function ventanaSVG(tipo, m, x0, y0, k, o) {
       const izq = n === 1 ? m.bisagras !== "der" : i % 2 === 0;
       const bis = izq ? x + d : x + hw - d, otro = izq ? x + hw - d : x + d;
       s += `<polyline points="${bis},${yi + d} ${otro},${yi + hh / 2} ${bis},${yi + hh - d}" fill="none" stroke="${o.triangulo}" stroke-dasharray="4 3"/>`;
+      // Bisagras (11-12-2026, Valentín: «quiero que en las puertas y ventanas se dibujen las bisagras»): en el lado de
+      // las bisagras, tantas como pone el cálculo: puertas 3 por hoja; ventanas 2 por hoja; hojas del medio (3 o más
+      // hojas) 2 hasta 1,50 m de alto y 1 más cada 25 cm (Gustavo, 07-12-2026). Las de vaivén no llevan (pivotes).
+      if (tipo.clase !== "vaivén") {
+        const medio = n > 2 && i > 0 && i < n - 1, altoMm = +m.A || 0;  // A = alto de la hoja (A1 va aparte)
+        const nb = tipo.clase === "puerta" ? 3 : medio ? 2 + Math.max(0, Math.ceil((altoMm - 1500) / 250)) : 2;
+        const e = o.textos ? 1 : 0.6, bw = 5 * e, bh = Math.min(16 * e, (hh - 2 * d) / (nb * 2.2));
+        const ya = yi + d + Math.max(bh, 180 * k), yb = yi + hh - d - Math.max(bh, 180 * k);  // a unos 18 cm de cada punta
+        for (let j = 0; j < nb; j++) {
+          const yc = nb === 1 ? (ya + yb) / 2 : ya + (yb - ya) * j / (nb - 1);
+          s += `<rect x="${bis - bw / 2}" y="${yc - bh / 2}" width="${bw}" height="${bh}" rx="${1.2 * e}" fill="${o.col}" fill-opacity=".85"/>`;
+        }
+      }
       // Manecilla (Valentín, 04-12-2026: «quiero que me pinte la manecilla en puerta»): en el lado
       // contrario a las bisagras; en las de varias hojas, una por cada pareja de hojas, en la de la
       // derecha o la de la izquierda según «Manecilla en la hoja» (y en la última si son impares).
