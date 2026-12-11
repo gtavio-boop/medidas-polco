@@ -179,6 +179,17 @@ function ventanaSVG(tipo, m, x0, y0, k, o) {
       }
     }
   }
+  // Hacia dónde abre (11-12-2026, Valentín: «y también en las puertas y ventanas si abre hacia el interior o hacia el
+  // exterior»): igual que calculo.py, con la lista de Apertura manda «Apertura exterior»; si no, «Abre hacia»; el
+  // tapaluz (contraventana) abre siempre hacia fuera. Las de vaivén abren a los dos lados.
+  if (o.textos && ["ventana", "puerta", "vaivén"].includes(tipo.clase)) {
+    const fuera = /-TL1$/.test(tipo.codigo) || (tipo.apertura ? m.apertura === "exterior" : m.abre === "fuera");
+    const txt = tipo.clase === "vaivén" ? "abre a los dos lados"
+      : (m.apertura === "oscilo" && tipo.apertura ? "oscilobatiente, " : "") + "abre hacia " + (fuera ? "fuera" : "dentro");
+    const fs = Math.max(8, Math.min(12, (w - 2 * d) / (txt.length * 0.56))), ty = yi + hh - d - Math.max(6, 0.5 * fs);
+    s += `<text x="${x0 + w / 2}" y="${ty}" text-anchor="middle" font-size="${fs}" font-weight="600" fill="${fuera ? "#b5651d" : "#1f4e79"}"` +
+         ` stroke="#fff" stroke-width="3" paint-order="stroke">${txt}</text>`;
+  }
   return s;
 }
 // Tapajuntas (Valentín, 05-12-2026: «un botón de añadir tapajuntas y poder elegir dónde ponerlos, a

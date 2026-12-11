@@ -534,7 +534,7 @@ function pintarHueco() {
   const pintarDibujo = () => {
     const caja = $("#dib"); if (!caja || caja.hidden) return;
     const t = tipoDe(h.tipo);
-    actual = {...h.medidas, bisagras: h.bisagras, manecilla: h.manecilla, tapajuntas: h.tapajuntas, enmarcado: h.enmarcado};
+    actual = {...h.medidas, bisagras: h.bisagras, manecilla: h.manecilla, abre: h.abre, apertura: h.apertura, tapajuntas: h.tapajuntas, enmarcado: h.enmarcado};
     const anexos = (h.anexos || []).filter(a => tipoDe(a.tipo)).map(a => ({tipo: tipoDe(a.tipo), m: a, donde: a.donde, junto: a.junto, alinear: a.alinear}));
     let svg = "";
     try { svg = dibujo(t, actual, Math.min(560, caja.clientWidth || 340), anexos); } catch (e) { svg = ""; }
