@@ -4,7 +4,7 @@ const mm = n => (Math.round(n * 10) / 10).toLocaleString("es-ES");
 // Una ventana o puerta dibujada en (x0, y0) a escala k (px por mm). o: {col, fondo, hoja, flecha, ins}
 function ventanaSVG(tipo, m, x0, y0, k, o) {
   const conN = (tipo?.medidas || []).includes("N");
-  const w = ((+m.B || 0) + (conN ? 0 : (+m.B1 || 0))) * k, h = ((+m.A || 0) + (+m.A1 || 0)) * k, a1 = (+m.A1 || 0) * k, d = o.ins;
+  const w = ((+m.B || 0) + (conN ? 0 : (+m.B1 || 0))) * k, h = ((+m.A || 0) + (+m.A1 || 0) + subeEscalera(tipo, m)) * k, a1 = (+m.A1 || 0) * k, d = o.ins;
   let s = `<rect x="${x0}" y="${y0}" width="${w}" height="${h}" fill="${o.fondo}" stroke="${o.col}" stroke-width="2"/>`;
   if (a1 > 0) s += `<line x1="${x0}" y1="${y0 + a1}" x2="${x0 + w}" y2="${y0 + a1}" stroke="${o.col}" stroke-width="2"/>` +
                    (o.textos ? `<text x="${x0 + w / 2}" y="${y0 + a1 / 2 + 4}" text-anchor="middle" fill="#666">fijo</text>` : "");
@@ -45,6 +45,29 @@ function ventanaSVG(tipo, m, x0, y0, k, o) {
         s += `<rect x="${x0 + pw + i * (lt + pw)}" y="${y0 + gap + j * (gap + th)}" width="${lt}" height="${th}" fill="${o.hoja}" fill-opacity=".5" stroke="${o.hoja}"/>`;
       return s;
     }
+    if (cod === "B4") {  // escalera (11-12-2026, Valentín: «la barandilla de escalera no está mal dibujada???»): sube D de izquierda a
+      // derecha; patas y barrotes verticales, pasamano y guías inclinados, cada punto a A del escalón que tiene debajo
+      const Ds = D * k, Hh = h - Ds, yb = x => y0 + h - (x - x0) / Math.max(1, w) * Ds, yt = x => yb(x) - Hh;
+      const banda = (xa, xb, da, db, col, op) => `<polygon points="${xa},${yt(xa) + da} ${xb},${yt(xb) + da} ${xb},${yt(xb) + db} ${xa},${yt(xa) + db}" fill="${col}" fill-opacity="${op}" stroke="${col}"/>`;
+      const bandaAbajo = (xa, xb, g) => `<polygon points="${xa},${yb(xa) - g} ${xb},${yb(xb) - g} ${xb},${yb(xb)} ${xa},${yb(xa)}" fill="none" stroke="${o.col}"/>`;
+      s = "";
+      for (let i = 0; i < T; i++) {
+        const xa = x0 + pw + i * (lt + pw), xb = xa + lt, ga = 30 * k + gh, gb = 30 * k + 2 * gh;
+        s += banda(xa, xb, ga, gb, o.col, 0) + bandaAbajo(xa, xb, gh);
+        const n = Math.max(1, Math.ceil((lt / k - 100) / (100 + bw / k))), gap = (lt - n * bw) / (n + 1);
+        for (let j = 0; j < n; j++) {
+          const xc = xa + gap + j * (gap + bw) + bw / 2, ya = yt(xc) + gb, yz = yb(xc) - gh;
+          s += `<rect x="${xc - bw / 2}" y="${ya}" width="${bw}" height="${Math.max(0, yz - ya)}" fill="${o.hoja}" fill-opacity=".5"/>`;
+        }
+      }
+      for (let i = 0; i <= T; i++) { const xp = x0 + i * (lt + pw), xc = xp + pw / 2;
+        s += `<rect x="${xp}" y="${yt(xc)}" width="${pw}" height="${Hh}" fill="${o.col}" fill-opacity=".5" stroke="${o.col}"/>`; }
+      s += banda(x0, x0 + w, 0, Math.max(3, 70 * k), o.col, .35);  // pasamano por encima de las patas
+      // el texto, en el hueco de abajo a la derecha (debajo de la escalera)
+      if (o.textos) s += D > 0 ? `<text x="${x0 + w - 4}" y="${y0 + h - 4}" text-anchor="end" font-size="10" fill="#555">alto ${mm(Hh / k)} · sube ${D} mm</text>`
+                               : `<text x="${x0 + w / 2}" y="${y0 + h * 0.55}" text-anchor="middle" font-size="11" font-weight="600" fill="#b42318" paint-order="stroke" stroke="#fff" stroke-width="3">pon el desnivel D</text>`;
+      return s;
+    }
     const hc = cod === "B6" ? Math.min(h * 0.7, (+m.C || 0) * k) : 0;  // panel de cojinete abajo
     s = `<rect x="${x0}" y="${y0}" width="${w}" height="${Math.max(3, 70 * k)}" fill="${o.col}" fill-opacity=".35" stroke="${o.col}"/>`;
     for (let i = 0; i <= T; i++) s += `<rect x="${x0 + i * (lt + pw)}" y="${y0}" width="${pw}" height="${h}" fill="${o.col}" fill-opacity=".5" stroke="${o.col}"/>`;
@@ -65,7 +88,6 @@ function ventanaSVG(tipo, m, x0, y0, k, o) {
         for (let j = 0; j < n; j++) s += `<rect x="${x + gap + j * (gap + bw)}" y="${yt}" width="${bw}" height="${Math.max(0, yb - yt)}" fill="${o.hoja}" fill-opacity=".5"/>`;
       }
     }
-    if (cod === "B4" && o.textos) s += `<text x="${x0 + w / 2}" y="${y0 + h * 0.45}" text-anchor="middle" font-size="10" fill="#555" paint-order="stroke" stroke="#fff" stroke-width="3">sube ${D} mm</text>`;  // más corto: se salía del dibujo (06-12-2026)
     return s;
   }
   if (tipo.clase === "reja") {  // rejas (05-12-2026): cerco de 40x20 y barrotes con 100 mm libres como mucho
@@ -315,8 +337,10 @@ function cajaTJ(c, tramos) {
 // Piezas añadidas (Valentín, 04-12-2026): cada una va pegada a un lado de otra pieza.
 // anexos: [{tipo (objeto), m (medidas), donde: derecha|izquierda|arriba|abajo, junto: nº de pieza (0 = la principal),
 // alinear: arriba|abajo (si va al lado) o izquierda|derecha (si va arriba o abajo)}] → rectángulos en mm.
+// Barandilla de escalera: lo que sube (D), que el dibujo añade al alto (11-12-2026)
+const subeEscalera = (t, mm_) => t?.clase === "barandilla" && /-B4$/.test(t.codigo || "") ? Math.max(0, +mm_.D || 0) : 0;
 function colocar(tipo, m, anexos = []) {
-  const tam = (t, mm_) => ({w: (+mm_.B || 0) + ((t?.medidas || []).includes("N") ? 0 : (+mm_.B1 || 0)), h: (+mm_.A || 0) + (+mm_.A1 || 0)});
+  const tam = (t, mm_) => ({w: (+mm_.B || 0) + ((t?.medidas || []).includes("N") ? 0 : (+mm_.B1 || 0)), h: (+mm_.A || 0) + (+mm_.A1 || 0) + subeEscalera(t, mm_)});
   const piezas = [{tipo, m, x: 0, y: 0, ...tam(tipo, m)}];
   for (const a of anexos) {
     const r = piezas[Math.min(+a.junto || 0, piezas.length - 1)], t = tam(a.tipo, a.m);
