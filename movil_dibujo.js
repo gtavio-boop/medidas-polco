@@ -47,7 +47,7 @@ function ventanaSVG(tipo, m, x0, y0, k, o) {
     }
     if (cod === "B4") {  // escalera (11-12-2026, Valentín: «la barandilla de escalera no está mal dibujada???»): sube D de izquierda a
       // derecha; patas y barrotes verticales, pasamano y guías inclinados, cada punto a A del escalón que tiene debajo
-      const Ds = D * k, Hh = h - Ds, yb = x => y0 + h - (x - x0) / Math.max(1, w) * Ds, yt = x => yb(x) - Hh;
+      const Hh = Math.max(0, (+m.A || 0) * k), Ds = h - Hh, yb = x => y0 + h - (x - x0) / Math.max(1, w) * Ds, yt = x => yb(x) - Hh;
       const banda = (xa, xb, da, db, col, op) => `<polygon points="${xa},${yt(xa) + da} ${xb},${yt(xb) + da} ${xb},${yt(xb) + db} ${xa},${yt(xa) + db}" fill="${col}" fill-opacity="${op}" stroke="${col}"/>`;
       const bandaAbajo = (xa, xb, g) => `<polygon points="${xa},${yb(xa) - g} ${xb},${yb(xb) - g} ${xb},${yb(xb)} ${xa},${yb(xa)}" fill="none" stroke="${o.col}"/>`;
       s = "";
@@ -63,9 +63,16 @@ function ventanaSVG(tipo, m, x0, y0, k, o) {
       for (let i = 0; i <= T; i++) { const xp = x0 + i * (lt + pw), xc = xp + pw / 2;
         s += `<rect x="${xp}" y="${yt(xc)}" width="${pw}" height="${Hh}" fill="${o.col}" fill-opacity=".5" stroke="${o.col}"/>`; }
       s += banda(x0, x0 + w, 0, Math.max(3, 70 * k), o.col, .35);  // pasamano por encima de las patas
+      if (o.textos && D > 0) {  // diagonal de la escalera, marcada encima del pasamano (11-12-2026, Valentín)
+        const xa = x0 + pw * 1.5, xb = x0 + w * 0.82, off = 12, ya = yt(xa) - off, yb2 = yt(xb) - off, ang = Math.atan2(yb2 - ya, xb - xa) * 180 / Math.PI;
+        const xm = (xa + xb) / 2, ym = (ya + yb2) / 2, diag = Math.round(Math.hypot(+m.B || 0, D));
+        s += `<line x1="${xa}" y1="${ya}" x2="${xb}" y2="${yb2}" stroke="#1f4e79"/>` +
+             [xa, xb].map(x => `<line x1="${x}" y1="${yt(x) - off - 4}" x2="${x}" y2="${yt(x) - off + 4}" stroke="#1f4e79"/>`).join("") +
+             `<text x="${xm}" y="${ym - 3}" text-anchor="middle" font-size="10" font-weight="700" fill="#1f4e79" transform="rotate(${ang} ${xm} ${ym})">${mm(diag)}</text>`;
+      }
       // el texto, en el hueco de abajo a la derecha (debajo de la escalera)
-      if (o.textos) s += D > 0 ? `<text x="${x0 + w - 4}" y="${y0 + h - 4}" text-anchor="end" font-size="10" fill="#555">alto ${mm(Hh / k)} · sube ${D} mm</text>`
-                               : `<text x="${x0 + w / 2}" y="${y0 + h * 0.55}" text-anchor="middle" font-size="11" font-weight="600" fill="#b42318" paint-order="stroke" stroke="#fff" stroke-width="3">pon el desnivel D</text>`;
+      // «alto · sube» va debajo de la medida del largo (en `dibujo`): dentro se montaba sobre la barandilla con poco desnivel
+      if (o.textos && !(D > 0)) s += `<text x="${x0 + w / 2}" y="${y0 + h * 0.55}" text-anchor="middle" font-size="11" font-weight="600" fill="#b42318" paint-order="stroke" stroke="#fff" stroke-width="3">pon el desnivel D</text>`;
       return s;
     }
     const hc = cod === "B6" ? Math.min(h * 0.7, (+m.C || 0) * k) : 0;  // panel de cojinete abajo
@@ -338,7 +345,21 @@ function cajaTJ(c, tramos) {
 // anexos: [{tipo (objeto), m (medidas), donde: derecha|izquierda|arriba|abajo, junto: nº de pieza (0 = la principal),
 // alinear: arriba|abajo (si va al lado) o izquierda|derecha (si va arriba o abajo)}] → rectángulos en mm.
 // Barandilla de escalera: lo que sube (D), que el dibujo añade al alto (11-12-2026)
-const subeEscalera = (t, mm_) => t?.clase === "barandilla" && /-B4$/.test(t.codigo || "") ? Math.max(0, +mm_.D || 0) : 0;
+const esEscalera = t => t?.clase === "barandilla" && /-B4$/.test(t.codigo || "");
+// Desnivel en grados (11-12-2026, Valentín: «necesito poder poner el desnivel también en grados»): D = B · tan(grados)
+const gradosEscalera = (B, D) => +B > 0 ? Math.round(Math.atan2(+D || 0, +B) * 1800 / Math.PI) / 10 : 0;
+const desnivelDeGrados = (B, g) => Math.round((+B || 0) * Math.tan(Math.min(80, Math.max(0, +g || 0)) * Math.PI / 180));
+// Casilla de grados junto al desnivel; `caja` = donde están las casillas, `campo(k)` da la casilla de B o D.
+function enlazarGrados(caja, campo) {
+  const g = caja.querySelector("[data-grados]"); if (!g) return;
+  const poner = () => { if (document.activeElement !== g) g.value = gradosEscalera(campo("B")?.value, campo("D")?.value) || ""; };
+  poner();
+  g.addEventListener("input", () => { const d = campo("D"); if (!d) return; d.value = desnivelDeGrados(campo("B")?.value, g.value); d.dispatchEvent(new Event("input", {bubbles: true})); d.dispatchEvent(new Event("change", {bubbles: true})); });
+  for (const k of ["B", "D"]) campo(k)?.addEventListener("input", poner);
+}
+// Lo que sube en el dibujo: el desnivel D, pero como poco un 30 % del largo, para que siempre se vea inclinada
+// (11-12-2026, Valentín: «el dibujo debería de salir inclinado», con D = 25). Las medidas que se escriben son las reales.
+const subeEscalera = (t, mm_) => esEscalera(t) ? Math.max(Math.max(0, +mm_.D || 0), 0.3 * (+mm_.B || 0)) : 0;
 function colocar(tipo, m, anexos = []) {
   const tam = (t, mm_) => ({w: (+mm_.B || 0) + ((t?.medidas || []).includes("N") ? 0 : (+mm_.B1 || 0)), h: (+mm_.A || 0) + (+mm_.A1 || 0) + subeEscalera(t, mm_)});
   const piezas = [{tipo, m, x: 0, y: 0, ...tam(tipo, m)}];
@@ -370,7 +391,9 @@ function dibujo(tipo, m, ancho = 340, anexos = [], puntos = false, vista = "") {
   const Bt = cj.x2 - cj.x1, At = cj.y2 - cj.y1;
   const k = Math.min((ancho - 60 - mar) / Bt, 260 / At), w = B * k, h = A * k;
   const x0 = mar - cj.x1 * k, y0 = mar - cj.y1 * k;
-  const W = Bt * k + 60 + mar, H = At * k + 45 + mar, dy = (cj.y2 - A) * k, dx = (cj.x2 - B) * k;
+  // barandilla de escalera: una línea más abajo para «alto A · sube D mm» (11-12-2026)
+  const sube = !anexos.length && esEscalera(tipo) ? Math.max(0, +m.D || 0) : 0, aEsc = sube > 0 && subeEscalera(tipo, m) > sube;
+  const W = Bt * k + 60 + mar, H = At * k + 45 + mar + (sube > 0 ? 32 : 0), dy = (cj.y2 - A) * k, dx = (cj.x2 - B) * k;
   let s = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="font:11px sans-serif">` + enmarcadoSVG(tramosE, x0, y0, k) + tapajuntasSVG(tramos, x0, y0, k, {numeros: true, quitados: m === actual});
   const varias = c.piezas.length > 1;
   c.piezas.forEach((p, i) => {
@@ -381,7 +404,9 @@ function dibujo(tipo, m, ancho = 340, anexos = [], puntos = false, vista = "") {
   s += `<line x1="${x0}" y1="${y0 + h + dy + 15}" x2="${x0 + w}" y2="${y0 + h + dy + 15}" stroke="#1f4e79"/>` +
        `<text x="${x0 + w / 2}" y="${y0 + h + dy + 30}" text-anchor="middle" fill="#1f4e79">${mm(B)}</text>` +
        `<line x1="${x0 + w + dx + 15}" y1="${y0}" x2="${x0 + w + dx + 15}" y2="${y0 + h}" stroke="#1f4e79"/>` +
-       `<text x="${x0 + w + dx + 20}" y="${y0 + h / 2}" fill="#1f4e79">${mm(A)}</text>`;
+       `<text x="${x0 + w + dx + 20}" y="${y0 + h / 2}" fill="#1f4e79">${mm(esEscalera(tipo) && !anexos.length ? (+m.A || 0) + sube : A)}</text>` +
+       (sube > 0 ? `<text x="${x0 + w / 2}" y="${y0 + h + dy + 45}" text-anchor="middle" fill="#555">alto ${mm(+m.A || 0)} · sube ${mm(sube)} mm (${mm(gradosEscalera(B, sube))}°)</text>` +
+                   `<text x="${x0 + w / 2}" y="${y0 + h + dy + 60}" text-anchor="middle" fill="#555">diagonal <tspan font-weight="700" fill="#1f4e79">${mm(Math.round(Math.hypot(B, sube)))} mm</tspan>${aEsc ? " · subida no a escala" : ""}</text>` : "");
   if (puntos) c.piezas.forEach((p, i) => {
     const px = x0 + p.x * k, py = y0 + p.y * k, pw = p.w * k, ph = p.h * k;
     for (const [lado, cx, cy] of [["izquierda", px, py + ph / 2], ["derecha", px + pw, py + ph / 2], ["arriba", px + pw / 2, py], ["abajo", px + pw / 2, py + ph]])

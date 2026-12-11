@@ -392,7 +392,8 @@ function leerCristal(actual, k, valor) {  // devuelve el cristal nuevo
 function camposMedidas(t, x, pre) {
   const n = nombresMedidas(t), ms = medidasDe(t);
   const campo = k => `<div><label>${esc(n[k] || k)}</label><input class="num" type="number" min="0" inputmode="numeric" data-k="${pre}m.${k}" value="${x[k] || ""}" placeholder="${k === "N" ? "nº" : "mm"}"></div>`;
-  return (ms.length ? `<div class="fila">${ms.slice(0, 2).map(campo).join("")}</div>` : "") + ms.slice(2).map(campo).join("");
+  return (ms.length ? `<div class="fila">${ms.slice(0, 2).map(campo).join("")}</div>` : "") + ms.slice(2).map(campo).join("") +
+    (!pre && esEscalera(t) ? `<div><label>o la inclinación (grados)</label><input class="num" type="number" min="0" max="80" step="0.1" inputmode="decimal" data-grados placeholder="°"></div>` : "");
 }
 
 function pintarHueco() {
@@ -598,6 +599,7 @@ function pintarHueco() {
       // con tapajuntas, al acabar de escribir una medida se rehace la lista de números (cambian los tramos)
       el.onchange = () => { if (poner(el.dataset.k, el) || (h.tapajuntas && /(^|\.)m\./.test(el.dataset.k))) dibujar(); else pintarDibujo(); };
     });
+    enlazarGrados(document.body, k => document.querySelector(`[data-k="m.${k}"]`));  // escalera: desnivel en grados (11-12-2026)
     document.querySelectorAll("[data-quitar-anexo]").forEach(b => b.onclick = () => {
       const n = +b.dataset.quitarAnexo + 1, quitada = h.anexos[n - 1];
       h.anexos.splice(n - 1, 1);
