@@ -339,7 +339,9 @@ function dibujo(tipo, m, ancho = 340, anexos = [], puntos = false, vista = "") {
   if (!tipo || tipo.clase === "herrajes") return "";  // herrajes sueltos: sin dibujo
   const c = colocar(tipo, m, anexos), B = c.ancho, A = c.alto;
   if (B <= 0 || A <= 0 || c.piezas.some(p => p.w <= 0 || p.h <= 0)) return "";
-  const tramos = tramosTJ(c.piezas, ladosTJ(m)), tramosE = tramosTJ(c.piezas, ladosEnm(m, tipo));
+  // El tapajuntas va solo por dentro: en la vista desde fuera no se dibuja (11-12-2026, Valentín: «el tapajuntas
+  // solo lo lleva por dentro y solo se ve por dentro»). El enmarcado de tubo sí se ve por los dos lados.
+  const tramos = vista === "fuera" ? [] : tramosTJ(c.piezas, ladosTJ(m)), tramosE = tramosTJ(c.piezas, ladosEnm(m, tipo));
   const cj = cajaTJ(c, tramos.filter(t => t.activo || m === actual).concat(tramosE.filter(t => t.activo))), mar = puntos ? 18 : 10;
   const Bt = cj.x2 - cj.x1, At = cj.y2 - cj.y1;
   const k = Math.min((ancho - 60 - mar) / Bt, 260 / At), w = B * k, h = A * k;
