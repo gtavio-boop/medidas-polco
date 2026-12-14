@@ -660,6 +660,18 @@ function pintarHueco() {
   if (nuevo) setTimeout(() => document.querySelector('[data-k="m.B"]')?.focus(), 50);
 }
 
+async function mandarAlBuzon(bz, nombre, texto) {  // true si ha llegado; si no, el porqué
+  if (!navigator.onLine) return "no hay internet";
+  const corta = new AbortController(); const reloj = setTimeout(() => corta.abort(), 90000);
+  try {  // sin cabeceras (texto normal): así Google la deja pasar desde el navegador
+    const r = await fetch(bz.direccion, {method: "POST", body: JSON.stringify({accion: "enviar", clave: bz.clave, nombre, contenido: texto}),
+                                         signal: corta.signal});
+    const x = await r.json();
+    return x.ok ? true : "el buzón dice: " + (x.error || "error");
+  } catch (e) { return e.name === "AbortError" ? "tarda demasiado" : "sin conexión con el buzón"; }
+  finally { clearTimeout(reloj); }
+}
+
 async function enviar(o) {
   if (!o.cliente.nombre && !confirm("La obra no tiene nombre de cliente. ¿Enviarla igualmente?")) return;
   if (!o.huecos.length && !confirm("La obra no tiene ningún trabajo. ¿Enviarla igualmente?")) return;
@@ -672,7 +684,22 @@ async function enviar(o) {
   const limpio = (o.cliente.nombre || "sin nombre").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^\w\- ]+/g, "").trim().slice(0, 40);
   const sello = ahora.toISOString().slice(0, 16).replace("T", " ").replace(":", "");
   const nombre = `Obra movil ${limpio} ${sello}.json`;
-  const archivo = new File([JSON.stringify(paquete, null, 1)], nombre, {type: "application/json"});
+  const texto = JSON.stringify(paquete, null, 1);
+  // Directo al buzón de internet (14-12-2026, Valentín: «hay alguna manera de que llegue directo, cuando apriete
+  // enviar al ordenador»): el programa la recoge sola. Si no se puede, como antes, con el menú de compartir.
+  const bz = DATOS && DATOS.buzon;
+  if (bz && bz.direccion) {
+    const boton = $("#b-enviar"); if (boton) { boton.disabled = true; boton.textContent = "Enviando…"; }
+    const r = await mandarAlBuzon(bz, nombre, texto);
+    if (boton) { boton.disabled = false; boton.textContent = "📤 Enviar al ordenador"; }
+    if (r === true) {
+      o.enviada = ahora.toISOString(); o.cambiada = false; guardar(); pintar();
+      alert("✔ Obra enviada.\n\nLlegará sola al programa del ordenador en cuanto esté abierto (como mucho, un par de minutos).");
+      return;
+    }
+    if (!confirm("No se ha podido enviar por internet (" + r + ").\n\n¿Guardarla a mano con el menú de compartir, como antes?")) return;
+  }
+  const archivo = new File([texto], nombre, {type: "application/json"});
   let ok = false;
   if (navigator.canShare && navigator.canShare({files: [archivo]})) {
     try { await navigator.share({files: [archivo], title: nombre}); ok = true; }
