@@ -96,6 +96,12 @@
   .movil-fila { border-top:1px solid var(--borde); padding:12px 0; } .movil-fila:first-of-type { border-top:0; }
   .movil-fila .fila .boton { margin-top:8px; }
   .estado-si { color:var(--verde); font-weight:600; } .estado-no { color:var(--rojo); font-weight:600; } .estado-pendiente { color:#8a6d00; font-weight:600; }
+  details.instalar summary { font-weight:700; cursor:pointer; list-style:none; }
+  details.instalar summary::-webkit-details-marker { display:none; }
+  details.instalar summary::before { content:"▶ "; color:var(--suave); } details.instalar[open] summary::before { content:"▼ "; }
+  .enlace-app { display:block; font-size:17px; font-weight:700; word-break:break-all; background:#eef2f6; border-radius:10px; padding:10px; margin:10px 0 0; color:var(--texto); }
+  details.instalar ol { padding-left:22px; margin:4px 0 8px; } details.instalar li { margin:3px 0; }
+  details.instalar h4 { margin:14px 0 2px; }
   [hidden] { display:none !important; }
 </style>
 </head>
@@ -343,6 +349,44 @@ function pintarCodigo() {
   setTimeout(() => $("#codigo")?.focus(), 50);
 }
 
+// Cómo instalar la app en otro móvil, dentro de «Administrar» (14-12-2026, Valentín: «necesito que dentro del boton
+// administrar, salga el enlace de la app polco para movil y las instruciciones par instalarlo en android y iphone»)
+const ENLACE_APP = "https://gtavio-boop.github.io/medidas-polco/";
+const MENSAJE_APP = `Instala la app POLCO: ${ENLACE_APP} . Ábrelo con Safari en iPhone o con Chrome en Android.`;
+const tarjetaInstalar = () => `<details class="tarjeta instalar" id="instalar"${localStorage.getItem("polco_instalar_abierto") === "si" ? " open" : ""}>
+  <summary>📲 Instalar la app POLCO en otro móvil</summary>
+  <a class="enlace-app" href="${ENLACE_APP}" target="_blank" rel="noopener">${ENLACE_APP}</a>
+  <div class="fila"><button class="boton claro" id="b-copiar-enlace">📋 Copiar enlace</button><button class="boton amarillo" id="b-compartir-enlace">📤 Compartir</button></div>
+  <h4>iPhone</h4><ol>
+    <li>Abre el enlace con <b>Safari</b>.</li>
+    <li>Pulsa el botón <b>Compartir</b> (el cuadrado con la flecha hacia arriba).</li>
+    <li>Pulsa <b>«Añadir a pantalla de inicio»</b> y luego <b>«Añadir»</b>.</li>
+    <li>Ábrela desde el icono <b>POLCO</b> y pon el nombre de quien mide.</li></ol>
+  <h4>Android</h4><ol>
+    <li>Abre el enlace con <b>Chrome</b>.</li>
+    <li>Pulsa el menú de los <b>tres puntos</b> (arriba a la derecha).</li>
+    <li>Pulsa <b>«Instalar aplicación»</b> o <b>«Añadir a pantalla de inicio»</b> y luego <b>«Instalar»</b>.</li>
+    <li>Ábrela desde el icono <b>POLCO</b> y pon el nombre de quien mide.</li></ol>
+  <p class="gris" style="margin:6px 0 0">Al abrirla le saldrá «Pendiente de permiso»: a ti te llega la solicitud con su código aquí, en «Administrar».</p>
+</details>`;
+async function copiarTexto(t) {
+  try { await navigator.clipboard.writeText(t); return true; } catch {}
+  try { const a = document.createElement("textarea"); a.value = t; document.body.appendChild(a); a.select();
+        const ok = document.execCommand("copy"); a.remove(); return ok; } catch { return false; }
+}
+function enlazarInstalar() {
+  $("#instalar").ontoggle = () => localStorage.setItem("polco_instalar_abierto", $("#instalar").open ? "si" : "no");
+  $("#b-copiar-enlace").onclick = async () =>
+    alert(await copiarTexto(MENSAJE_APP) ? "✔ Copiado. Pégalo en WhatsApp o donde quieras." : "No se ha podido copiar. El enlace es:\n" + ENLACE_APP);
+  $("#b-compartir-enlace").onclick = async () => {
+    if (navigator.share) {
+      try { await navigator.share({title: "App POLCO", text: MENSAJE_APP}); return; }
+      catch (e) { if (e.name === "AbortError") return; }
+    }
+    alert(await copiarTexto(MENSAJE_APP) ? "✔ Copiado el mensaje con el enlace. Pégalo en WhatsApp." : "El enlace es:\n" + ENLACE_APP);
+  };
+}
+
 // «Administrar» (solo en el móvil de Gustavo): quién puede usar la app
 function pintarAdmin() {
   if (!esAdmin()) return ir("lista");
@@ -357,7 +401,7 @@ function pintarAdmin() {
            <div class="fila"><button class="boton verde" data-dar="${esc(m.id)}">✔ Dar permiso</button><button class="boton rojo" data-negar="${esc(m.id)}">✕ No</button></div>`
         : m.id === yo ? "" : m.permiso === "si" ? `<button class="boton rojo" data-negar="${esc(m.id)}">Quitar permiso</button>`
         : `<button class="boton claro" data-dar="${esc(m.id)}">Volver a dar permiso</button>`}</div>`).join("");
-  $("#pantalla").innerHTML = `<div class="tarjeta"><b>Quién puede usar la app</b>${lista}</div>`;
+  $("#pantalla").innerHTML = `<div class="tarjeta"><b>Quién puede usar la app</b>${lista}</div>` + tarjetaInstalar();
   $("#abajo").innerHTML = `<button class="boton claro" id="b-refrescar">🔄 Actualizar la lista</button>`;
   const cambiar = async (otro, permiso, boton) => {
     const m = moviles.find(x => x.id === otro);
@@ -367,6 +411,7 @@ function pintarAdmin() {
     if (!x.ok) { boton.disabled = false; alert("No se ha podido cambiar (" + (x.error || "error") + ")."); return; }
     await mirarSolicitudes(false); if (vista.p === "admin") pintar();
   };
+  enlazarInstalar();
   document.querySelectorAll("[data-dar]").forEach(b => b.onclick = () => cambiar(b.dataset.dar, "si", b));
   document.querySelectorAll("[data-negar]").forEach(b => b.onclick = () => cambiar(b.dataset.negar, "no", b));
   $("#b-refrescar").onclick = async () => {
