@@ -89,11 +89,18 @@
   .visor { position:fixed; inset:0; background:#000e; z-index:20; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; color:#fff; padding:12px; }
   .visor img { max-width:100%; max-height:80vh; border-radius:8px; }
   .visor p { margin:0; } .visor span { color:#bbb; font-size:14px; }
+  header button.admin { position:relative; }
+  header button.admin .cuantos { position:absolute; top:-6px; right:-6px; background:var(--rojo); color:#fff; border-radius:20px;
+                                 font-size:12px; font-weight:700; min-width:20px; height:20px; padding:0 5px; display:grid; place-items:center; }
+  .codigo { font-size:34px; font-weight:800; letter-spacing:6px; text-align:center; background:#fff4cc; border-radius:12px; padding:8px; margin:8px 0; }
+  .movil-fila { border-top:1px solid var(--borde); padding:12px 0; } .movil-fila:first-of-type { border-top:0; }
+  .movil-fila .fila .boton { margin-top:8px; }
+  .estado-si { color:var(--verde); font-weight:600; } .estado-no { color:var(--rojo); font-weight:600; } .estado-pendiente { color:#8a6d00; font-weight:600; }
   [hidden] { display:none !important; }
 </style>
 </head>
 <body>
-<header><img src="logo_polco_amarillo.png" alt=""><h1 id="titulo">POLCO</h1><button id="b-dibujo" hidden>📐 Dibujo</button><button id="b-volver" hidden>‹ Volver</button></header>
+<header><img src="logo_polco_amarillo.png" alt=""><h1 id="titulo">POLCO</h1><button id="b-admin" class="admin" hidden>Administrar</button><button id="b-dibujo" hidden>📐 Dibujo</button><button id="b-volver" hidden>‹ Volver</button></header>
 <main id="pantalla"></main>
 <div id="visor" class="visor" hidden><img alt=""><p></p><span>Toca para cerrar</span></div>
 <div class="abajo" id="abajo"></div>
@@ -201,8 +208,173 @@ function ir(p, extra = {}) { vista = {p, ...extra}; pintar(); window.scrollTo(0,
 function pintar() {
   $("#b-volver").hidden = vista.p === "lista";
   $("#b-dibujo").hidden = true;  // solo en el hueco (pintarHueco lo enseña)
+  pintarBotonAdmin();
   if (!(localStorage.getItem(QUIEN) || "").trim()) return pintarBienvenida();
-  ({lista: pintarLista, obra: pintarObra, hueco: pintarHueco})[vista.p]();
+  if (hayBuzon() && permisoGuardado().permiso !== "si") return pintarSinPermiso();
+  ({lista: pintarLista, obra: pintarObra, hueco: pintarHueco, admin: pintarAdmin, codigo: pintarCodigo})[vista.p]();
+}
+
+// ---------------------------------------------------------------- permisos (14-12-2026)
+// Valentín (11-12-2026): «que a Gustavo le salga en la parte alta un botón que se llama administrar y que él pueda
+// seleccionar quién puede y quién no usar la app, cuando se dé de alta una persona nueva que le salga un aviso y que
+// Gustavo le dé permiso»; y (14-12-2026) «el codigo que le salga a gustavo cuando hay una solicitud».
+// Cada móvil tiene su id (se crea una vez). Al abrir la app pide «alta» al buzón: un móvil nuevo queda pendiente con un
+// código de 6 cifras que solo ve Gustavo en «Administrar»; él se lo dice a la persona, o le da permiso desde la lista.
+// Sin buzón (DATOS.buzon vacío) todo va como antes. Sin internet vale lo último que se supo: con permiso, se mide igual.
+const MOVIL_ID = "polco_movil_id", PERMISO = "polco_permiso", AVISADOS = "polco_avisados";
+let pendientes = [], moviles = null, mirando = false;
+const hayBuzon = () => !!(DATOS && DATOS.buzon && DATOS.buzon.direccion);
+function movilId() {
+  let id = localStorage.getItem(MOVIL_ID);
+  if (!id || !/^[\w-]{8,64}$/.test(id)) {
+    id = (crypto.randomUUID ? crypto.randomUUID() : Array.from({length: 32}, () => "0123456789abcdef"[Math.floor(Math.random() * 16)]).join(""))
+           .replace(/-/g, "");
+    localStorage.setItem(MOVIL_ID, id);
+  }
+  return id;
+}
+function permisoGuardado() { try { return JSON.parse(localStorage.getItem(PERMISO)) || {}; } catch { return {}; } }
+const esAdmin = () => hayBuzon() && permisoGuardado().permiso === "si" && !!permisoGuardado().admin;
+
+async function pedirBuzon(datos, segundos = 25) {  // {ok, ...} del buzón; si no llega, {ok:false, error, red:true}
+  if (!navigator.onLine) return {ok: false, red: true, error: "no hay internet"};
+  const corta = new AbortController(); const reloj = setTimeout(() => corta.abort(), segundos * 1000);
+  try {  // sin cabeceras (texto normal), como al enviar: así Google la deja pasar
+    const r = await fetch(DATOS.buzon.direccion, {method: "POST", signal: corta.signal,
+      body: JSON.stringify({...datos, clave: DATOS.buzon.clave, movil: movilId()})});
+    return await r.json();
+  } catch (e) { return {ok: false, red: true, error: e.name === "AbortError" ? "tarda demasiado" : "sin conexión con el buzón"}; }
+  finally { clearTimeout(reloj); }
+}
+function guardarPermiso(x) {
+  const antes = permisoGuardado();
+  localStorage.setItem(PERMISO, JSON.stringify({permiso: x.permiso, admin: !!x.admin, cuando: new Date().toISOString()}));
+  return antes.permiso !== x.permiso || !!antes.admin !== !!x.admin;
+}
+
+// Al abrir la app y al volver a ella: ¿tiene permiso? (y, si es Gustavo, ¿hay solicitudes nuevas?)
+async function mirarPermiso() {
+  if (!hayBuzon() || mirando || !(localStorage.getItem(QUIEN) || "").trim()) return;
+  mirando = true;
+  try {
+    const x = await pedirBuzon({accion: "alta", nombre: localStorage.getItem(QUIEN)});
+    if (x.ok) { if (guardarPermiso(x) && vista.p !== "hueco") pintar(); }
+    else if (!x.red) console.warn("buzón:", x.error);
+    ultimoError = x.ok ? "" : x.error || "";
+    if (permisoGuardado().permiso !== "si" && vista.p !== "hueco") pintar();
+    if (esAdmin()) await mirarSolicitudes(true);
+  } finally { mirando = false; }
+}
+let ultimoError = "";
+
+async function mirarSolicitudes(avisar) {
+  const x = await pedirBuzon({accion: "admin_lista"});
+  if (!x.ok) return false;
+  moviles = x.moviles || [];
+  pendientes = moviles.filter(m => m.permiso === "pendiente");
+  pintarBotonAdmin();
+  if (avisar) {  // un aviso por cada solicitud nueva, una sola vez
+    let vistos; try { vistos = JSON.parse(localStorage.getItem(AVISADOS)) || []; } catch { vistos = []; }
+    const nuevas = pendientes.filter(m => !vistos.includes(m.id));
+    if (nuevas.length) {
+      localStorage.setItem(AVISADOS, JSON.stringify([...vistos, ...nuevas.map(m => m.id)].slice(-200)));
+      alert(nuevas.map(m => `Nueva solicitud de permiso: ${m.nombre || "sin nombre"} · código ${m.codigo || "?"}`).join("\n") +
+            "\n\nEntra en «Administrar» para darle permiso, o dile el código.");
+    }
+  }
+  if (vista.p === "lista") pintar();
+  return true;
+}
+
+function pintarBotonAdmin() {
+  const b = $("#b-admin");
+  b.hidden = !esAdmin() || vista.p !== "lista";
+  b.innerHTML = "Administrar" + (pendientes.length ? `<span class="cuantos">${pendientes.length}</span>` : "");
+}
+
+// Sin permiso: pantalla de espera, con la casilla para el código que da Gustavo. Las obras del móvil no se tocan.
+function pintarSinPermiso() {
+  const p = permisoGuardado().permiso, quien = localStorage.getItem(QUIEN) || "";
+  $("#titulo").textContent = "POLCO";
+  $("#b-volver").hidden = true; $("#b-admin").hidden = true;
+  const titulo = p === "no" ? "⛔ Gustavo te ha quitado el permiso" : "⏳ Pendiente de permiso de Gustavo";
+  const texto = p === "no" ? "Este móvil ya no puede usar la app. Si crees que es un error, habla con Gustavo."
+    : p === "pendiente" ? "Gustavo tiene que darte permiso para usar la app. Pídele el código que le sale y escríbelo aquí, o espera a que te dé permiso él."
+    : "La primera vez hace falta internet para pedir permiso a Gustavo." + (ultimoError ? ` (${esc(ultimoError)})` : "");
+  $("#pantalla").innerHTML =
+    `<div class="tarjeta"><h3 style="margin:0 0 6px">${titulo}</h3>
+       <p class="gris" style="margin:0 0 6px">Móvil de <b>${esc(quien)}</b></p><p style="margin:0">${texto}</p>
+       ${obras.length ? `<p class="gris">Las ${obras.length} obra${obras.length === 1 ? "" : "s"} guardada${obras.length === 1 ? "" : "s"} en este móvil no se borran.</p>` : ""}
+       ${formCodigo()}</div>`;
+  $("#abajo").innerHTML = `<button class="boton claro" id="b-remirar">🔄 Volver a mirar</button>`;
+  $("#b-remirar").onclick = async () => {
+    const b = $("#b-remirar"); b.disabled = true; b.textContent = "Mirando…";
+    await mirarPermiso();
+    if (permisoGuardado().permiso === "si") ir("lista"); else pintar();
+  };
+  enlazarCodigo();
+}
+const formCodigo = () =>
+  `<label>Código que te da Gustavo</label><input id="codigo" class="num" inputmode="numeric" autocomplete="one-time-code" maxlength="20" placeholder="123456">
+   <button class="boton amarillo" id="b-codigo">Entrar</button>`;
+function enlazarCodigo() {
+  const entrar = async () => {
+    const c = $("#codigo").value.replace(/\s+/g, "");
+    if (!c) { alert("Escribe el código."); $("#codigo").focus(); return; }
+    const b = $("#b-codigo"); b.disabled = true; b.textContent = "Comprobando…";
+    const x = await pedirBuzon({accion: "codigo", codigo: c});
+    b.disabled = false; b.textContent = "Entrar";
+    if (!x.ok) { alert(x.red ? "No se ha podido comprobar (" + x.error + "). Inténtalo con internet." : "Ese código no vale: " + (x.error || "pídele otro a Gustavo.")); return; }
+    guardarPermiso(x);
+    alert(x.admin ? "✔ Este móvil es ahora el de administrar (Gustavo)." : "✔ Ya tienes permiso. ¡A medir!");
+    ir("lista");
+    if (x.admin) mirarSolicitudes(false);
+  };
+  $("#b-codigo").onclick = entrar;
+  $("#codigo").onkeydown = e => { if (e.key === "Enter") entrar(); };
+}
+
+// «Tengo un código» con permiso ya dado (así Gustavo pone el código de administrador en su móvil)
+function pintarCodigo() {
+  $("#titulo").textContent = "Código";
+  $("#pantalla").innerHTML = `<div class="tarjeta"><p style="margin:0">Escribe el código que te ha dado Gustavo (o, si eres Gustavo, el de administrador que sale en script.google.com).</p>${formCodigo()}</div>`;
+  $("#abajo").innerHTML = "";
+  enlazarCodigo();
+  setTimeout(() => $("#codigo")?.focus(), 50);
+}
+
+// «Administrar» (solo en el móvil de Gustavo): quién puede usar la app
+function pintarAdmin() {
+  if (!esAdmin()) return ir("lista");
+  $("#titulo").textContent = "Administrar";
+  const yo = movilId(), est = {si: "Con permiso", no: "Sin permiso", pendiente: "Pide permiso"};
+  const lista = moviles === null ? `<div class="vacio">Cargando…</div>` : !moviles.length ? `<div class="vacio">No hay ningún móvil.</div>` :
+    [...moviles].sort((a, b) => (a.permiso === "pendiente" ? 0 : 1) - (b.permiso === "pendiente" ? 0 : 1) || String(a.nombre).localeCompare(String(b.nombre)))
+    .map(m => `<div class="movil-fila"><b>${esc(m.nombre || "Sin nombre")}</b>${m.admin ? " · administrador" : ""}${m.id === yo ? " (este móvil)" : ""}<br>
+        <span class="estado-${esc(m.permiso)}">${est[m.permiso] || esc(m.permiso)}</span>
+        <span class="gris">${m.desde ? " · desde " + esc(fecha(m.desde)) : ""}${m.visto ? " · última vez " + esc(fecha(m.visto)) : ""}</span>
+        ${m.permiso === "pendiente" ? `<div class="gris" style="margin-top:6px">Dile este código:</div><div class="codigo">${esc(m.codigo || "—")}</div>
+           <div class="fila"><button class="boton verde" data-dar="${esc(m.id)}">✔ Dar permiso</button><button class="boton rojo" data-negar="${esc(m.id)}">✕ No</button></div>`
+        : m.id === yo ? "" : m.permiso === "si" ? `<button class="boton rojo" data-negar="${esc(m.id)}">Quitar permiso</button>`
+        : `<button class="boton claro" data-dar="${esc(m.id)}">Volver a dar permiso</button>`}</div>`).join("");
+  $("#pantalla").innerHTML = `<div class="tarjeta"><b>Quién puede usar la app</b>${lista}</div>`;
+  $("#abajo").innerHTML = `<button class="boton claro" id="b-refrescar">🔄 Actualizar la lista</button>`;
+  const cambiar = async (otro, permiso, boton) => {
+    const m = moviles.find(x => x.id === otro);
+    if (permiso === "no" && !confirm(`¿Quitar el permiso a ${m?.nombre || "este móvil"}?`)) return;
+    boton.disabled = true;
+    const x = await pedirBuzon({accion: "admin_permiso", otro, permiso});
+    if (!x.ok) { boton.disabled = false; alert("No se ha podido cambiar (" + (x.error || "error") + ")."); return; }
+    await mirarSolicitudes(false); if (vista.p === "admin") pintar();
+  };
+  document.querySelectorAll("[data-dar]").forEach(b => b.onclick = () => cambiar(b.dataset.dar, "si", b));
+  document.querySelectorAll("[data-negar]").forEach(b => b.onclick = () => cambiar(b.dataset.negar, "no", b));
+  $("#b-refrescar").onclick = async () => {
+    const b = $("#b-refrescar"); b.disabled = true; b.textContent = "Actualizando…";
+    const ok = await mirarSolicitudes(false);
+    if (vista.p === "admin") pintar();
+    if (!ok) alert("No se ha podido traer la lista (sin internet o el buzón no contesta).");
+  };
 }
 
 // El nombre de quien mide se pide una vez, al abrir la app por primera vez, y se queda para siempre
@@ -221,6 +393,7 @@ function pintarBienvenida() {
     localStorage.setItem(QUIEN, n);
     try { navigator.storage?.persist?.(); } catch {}  // que el móvil no borre lo guardado
     ir("lista");
+    mirarPermiso();  // con buzón: pide permiso a Gustavo (14-12-2026)
   };
   $("#b-quien").onclick = listo;
   $("#quien").onkeydown = e => { if (e.key === "Enter") listo(); };
@@ -231,7 +404,9 @@ function pintarLista() {
   $("#titulo").textContent = "POLCO";
   const quien = localStorage.getItem(QUIEN) || "";
   $("#pantalla").innerHTML =
-    `<p class="gris" style="margin:2px 4px 10px">Medidas de <b>${esc(quien)}</b> · <a href="#" id="b-cambiar-quien" style="color:var(--suave)">cambiar</a></p>` +
+    (esAdmin() && pendientes.length ? `<div class="aviso" id="b-ver-solicitudes">🔔 ${pendientes.map(m => `Nueva solicitud de permiso: <b>${esc(m.nombre || "sin nombre")}</b> · código <b>${esc(m.codigo || "?")}</b>`).join("<br>")}<br><u>Abrir «Administrar»</u></div>` : "") +
+    `<p class="gris" style="margin:2px 4px 10px">Medidas de <b>${esc(quien)}</b> · <a href="#" id="b-cambiar-quien" style="color:var(--suave)">cambiar</a>` +
+    (hayBuzon() ? ` · <a href="#" id="b-tengo-codigo" style="color:var(--suave)">Tengo un código</a>` : "") + `</p>` +
     (obras.length ? obras.slice().sort((a, b) => b.creada.localeCompare(a.creada)).map(o => {
       const marca = !o.enviada ? `<span class="marca">Sin enviar</span>` :
         o.cambiada ? `<span class="marca cambiada">Cambiada: envíala otra vez</span>` : `<span class="marca enviada">✔ Enviada</span>`;
@@ -242,8 +417,10 @@ function pintarLista() {
   $("#b-cambiar-quien").onclick = e => {
     e.preventDefault();
     const n = prompt("¿Quién toma las medidas con este móvil?", quien);
-    if (n && n.trim()) { localStorage.setItem(QUIEN, n.trim()); pintar(); }
+    if (n && n.trim()) { localStorage.setItem(QUIEN, n.trim()); pintar(); mirarPermiso(); }
   };
+  if ($("#b-tengo-codigo")) $("#b-tengo-codigo").onclick = e => { e.preventDefault(); ir("codigo"); };
+  if ($("#b-ver-solicitudes")) $("#b-ver-solicitudes").onclick = () => ir("admin");
   // borrar una obra desde la lista (07-12-2026, Valentín: «que se puedan eliminar … poner un boton»)
   document.querySelectorAll("[data-borrar]").forEach(b => b.onclick = e => {
     e.stopPropagation();
@@ -664,9 +841,10 @@ async function mandarAlBuzon(bz, nombre, texto) {  // true si ha llegado; si no,
   if (!navigator.onLine) return "no hay internet";
   const corta = new AbortController(); const reloj = setTimeout(() => corta.abort(), 90000);
   try {  // sin cabeceras (texto normal): así Google la deja pasar desde el navegador
-    const r = await fetch(bz.direccion, {method: "POST", body: JSON.stringify({accion: "enviar", clave: bz.clave, nombre, contenido: texto}),
+    const r = await fetch(bz.direccion, {method: "POST", body: JSON.stringify({accion: "enviar", clave: bz.clave, movil: movilId(), nombre, contenido: texto}),
                                          signal: corta.signal});
     const x = await r.json();
+    if (!x.ok && /permiso/i.test(x.error || "")) setTimeout(mirarPermiso, 0);  // le han quitado el permiso: a la pantalla de espera
     return x.ok ? true : "el buzón dice: " + (x.error || "error");
   } catch (e) { return e.name === "AbortError" ? "tarda demasiado" : "sin conexión con el buzón"; }
   finally { clearTimeout(reloj); }
@@ -716,6 +894,8 @@ async function enviar(o) {
 
 $("#visor").onclick = () => $("#visor").hidden = true;
 $("#b-volver").onclick = () => vista.p === "hueco" ? ir("obra", {id: vista.id}) : ir("lista");
+$("#b-admin").onclick = () => { ir("admin"); mirarSolicitudes(false).then(() => { if (vista.p === "admin") pintar(); }); };
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") mirarPermiso(); });
 
 (async function inicio() {
   cargar();
@@ -727,6 +907,7 @@ $("#b-volver").onclick = () => vista.p === "hueco" ? ir("obra", {id: vista.id}) 
   }
   if (!DATOS) { $("#pantalla").innerHTML = `<div class="aviso">No se han podido cargar los tipos de ventana. Abre esta página una vez con internet.</div>`; return; }
   pintar();
+  mirarPermiso();
   if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("movil_sw.js").catch(() => {});
 })();
 </script>
