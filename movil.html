@@ -49,6 +49,7 @@
   .marca { font-size:12px; padding:3px 8px; border-radius:20px; background:#eef2f6; color:var(--suave); white-space:nowrap; }
   .marca.enviada { background:#e3f4ec; color:var(--verde); }
   .marca.cambiada { background:#fff4cc; color:#8a6d00; }
+  .marca.sin-confirmar { background:#fde3d6; color:#a6461a; }
   .hueco { display:flex; gap:10px; align-items:center; border-top:1px solid var(--borde); padding:10px 0; }
   .hueco:first-of-type { border-top:0; }
   .hueco .n { width:30px; height:30px; border-radius:50%; background:var(--amarillo); display:grid; place-items:center; font-weight:700; flex:none; }
@@ -102,6 +103,13 @@
   .enlace-app { display:block; font-size:17px; font-weight:700; word-break:break-all; background:#eef2f6; border-radius:10px; padding:10px; margin:10px 0 0; color:var(--texto); }
   details.instalar ol { padding-left:22px; margin:4px 0 8px; } details.instalar li { margin:3px 0; }
   details.instalar h4 { margin:14px 0 2px; }
+  .persona { display:flex; align-items:center; gap:10px; border-top:1px solid var(--borde); padding:10px 0; cursor:pointer; }
+  .persona:first-of-type { border-top:0; }
+  .persona .ini { width:34px; height:34px; border-radius:50%; background:#dfe9f5; display:grid; place-items:center; font-weight:700; flex:none; }
+  .persona .info { flex:1; min-width:0; }
+  .solo-ver { background:#eef6ff; border-radius:12px; padding:10px 12px; margin-bottom:12px; font-size:15px; }
+  .dato { margin:4px 0; } .dato .gris { display:inline-block; min-width:80px; }
+  .dib-ajeno { text-align:center; margin:6px 0 2px; } .dib-ajeno svg { max-width:100%; height:auto; max-height:30vh; }
   [hidden] { display:none !important; }
 </style>
 </head>
@@ -217,7 +225,8 @@ function pintar() {
   pintarBotonAdmin();
   if (!(localStorage.getItem(QUIEN) || "").trim()) return pintarBienvenida();
   if (hayBuzon() && permisoGuardado().permiso !== "si") return pintarSinPermiso();
-  ({lista: pintarLista, obra: pintarObra, hueco: pintarHueco, admin: pintarAdmin, codigo: pintarCodigo})[vista.p]();
+  ({lista: pintarLista, obra: pintarObra, hueco: pintarHueco, admin: pintarAdmin, codigo: pintarCodigo,
+    persona: pintarPersona, ajena: pintarAjena})[vista.p]();
 }
 
 // ---------------------------------------------------------------- permisos (14-12-2026)
@@ -268,7 +277,7 @@ async function mirarPermiso() {
     else if (!x.red) console.warn("buzón:", x.error);
     ultimoError = x.ok ? "" : x.error || "";
     if (permisoGuardado().permiso !== "si" && vista.p !== "hueco") pintar();
-    if (esAdmin()) await mirarSolicitudes(true);
+    if (esAdmin()) { await mirarSolicitudes(true); mirarEquipo(); }
   } finally { mirando = false; }
 }
 let ultimoError = "";
@@ -347,6 +356,171 @@ function pintarCodigo() {
   $("#abajo").innerHTML = "";
   enlazarCodigo();
   setTimeout(() => $("#codigo")?.focus(), 50);
+}
+
+// ---------------------------------------------------------------- medidas del equipo (14-12-2026)
+// Valentín: «quiero que en la app del movil de gustavo le salgan las medidas que hagan las otras personas, en la primera
+// pagina que salgan los diferentes ususarios de la app y pueda ver lo de cada una»; eligió «verlas y copiarlas a su lista».
+// Solo el administrador (buzón v3: admin_obras = lo último enviado de cada obra de los otros móviles; admin_obra = una entera).
+const EQUIPO = "polco_equipo";  // lo último que se supo, para verlo sin internet
+let equipo = null, equipoMirando = false, equipoError = "", equipoIntento = 0;
+const cacheObras = {};  // archivo → paquete (solo mientras la app está abierta)
+function equipoGuardado() { try { return JSON.parse(localStorage.getItem(EQUIPO)) || null; } catch { return null; } }
+const claveDe = o => o.movil ? "m:" + o.movil : "q:" + (o.quien || "");
+function personas() {
+  const e = equipo || equipoGuardado(); if (!e) return [];
+  const g = {};
+  for (const o of e.obras || []) {
+    const k = claveDe(o);
+    (g[k] = g[k] || {k, nombre: "", obras: []}).obras.push(o);
+  }
+  for (const p of Object.values(g)) {
+    p.obras.sort((a, b) => String(b.enviada || "").localeCompare(String(a.enviada || "")));
+    p.nombre = (p.obras.find(o => o.quien) || {}).quien || "Sin nombre";
+  }
+  return Object.values(g).sort((a, b) => String(b.obras[0].enviada || "").localeCompare(String(a.obras[0].enviada || "")));
+}
+function cuandoCorto(iso) {
+  if (!iso) return "";
+  const d = new Date(iso); if (isNaN(d)) return "";
+  const hoy = new Date(), ayer = new Date(Date.now() - 864e5);
+  const h = d.toLocaleTimeString("es-ES", {hour: "2-digit", minute: "2-digit"});
+  if (d.toDateString() === hoy.toDateString()) return "hoy " + h;
+  if (d.toDateString() === ayer.toDateString()) return "ayer " + h;
+  return d.toLocaleDateString("es-ES") + " " + h;
+}
+async function mirarEquipo() {
+  if (!esAdmin() || equipoMirando) return;
+  equipoMirando = true; equipoIntento = Date.now();
+  try {
+    const x = await pedirBuzon({accion: "admin_obras"});
+    if (x.ok) {
+      equipo = {obras: Array.isArray(x.obras) ? x.obras : [], cuando: new Date().toISOString()};
+      equipoError = "";
+      try { localStorage.setItem(EQUIPO, JSON.stringify(equipo)); } catch {}
+    } else equipoError = x.red ? "sin internet" : (x.error || "el buzón no contesta");
+  } finally { equipoMirando = false; }
+  if (["lista", "persona"].includes(vista.p)) { const y = window.scrollY; pintar(); window.scrollTo(0, y); }
+}
+function tarjetaEquipo() {
+  if (!esAdmin()) return "";
+  const ps = personas(), e = equipo || equipoGuardado();
+  const estado = equipoMirando && !e ? "Mirando…" : equipoError ? `${esc(equipoError)}${e ? " · lo de " + esc(cuandoCorto(e.cuando)) : ""}`
+    : e ? "al día · " + esc(cuandoCorto(e.cuando)) : "";
+  return `<div class="tarjeta"><div style="display:flex;align-items:center;gap:8px"><b style="flex:1">👥 Medidas del equipo</b>
+      <button type="button" class="papelera" id="b-equipo" aria-label="Volver a mirar">🔄</button></div>
+    <div class="gris" style="margin:2px 0 6px">${estado}</div>` +
+    (ps.length ? ps.map(p => `<div class="persona" data-persona="${esc(p.k)}"><span class="ini">${esc((p.nombre[0] || "?").toUpperCase())}</span>
+        <div class="info"><b>${esc(p.nombre)}</b><br><span class="gris">${p.obras.length} obra${p.obras.length === 1 ? "" : "s"} · última ${esc(cuandoCorto(p.obras[0].enviada))}</span></div><span>›</span></div>`).join("")
+      : `<div class="gris">${e ? "Nadie más ha enviado medidas todavía." : equipoMirando ? "" : "Pulsa 🔄 con internet para verlas."}</div>`) + `</div>`;
+}
+function enlazarEquipo() {
+  if (!esAdmin()) return;
+  if (Date.now() - equipoIntento > 60000) setTimeout(mirarEquipo, 0);  // al abrir la lista, como mucho una vez por minuto
+  if ($("#b-equipo")) $("#b-equipo").onclick = () => { $("#b-equipo").disabled = true; mirarEquipo(); };
+  document.querySelectorAll("[data-persona]").forEach(d => d.onclick = () => ir("persona", {k: d.dataset.persona}));
+}
+
+function pintarPersona() {
+  if (!esAdmin()) return ir("lista");
+  const p = personas().find(x => x.k === vista.k); if (!p) return ir("lista");
+  $("#titulo").textContent = p.nombre;
+  $("#pantalla").innerHTML = `<div class="solo-ver">Medidas que ha enviado <b>${esc(p.nombre)}</b>. Toca una para verla.</div>` +
+    p.obras.map((o, i) => `<div class="tarjeta obra" data-ajena="${i}"><div class="info"><b>${esc(o.cliente || "Sin nombre")}</b>
+      <span class="gris">${+o.trabajos || 0} trabajo${+o.trabajos === 1 ? "" : "s"}${+o.fotos ? ` · ${+o.fotos} foto${+o.fotos === 1 ? "" : "s"}` : ""} · enviada ${esc(cuandoCorto(o.enviada))}</span></div>
+      <div class="lado">${obras.some(x => x.copiada_de === o.archivo) ? `<span class="marca enviada">Copiada</span>` : ""}<span>›</span></div></div>`).join("");
+  $("#abajo").innerHTML = "";
+  document.querySelectorAll("[data-ajena]").forEach(d => d.onclick = () => ir("ajena", {k: p.k, archivo: p.obras[+d.dataset.ajena].archivo}));
+}
+
+async function bajarObra(archivo) {
+  if (cacheObras[archivo]) return cacheObras[archivo];
+  const x = await pedirBuzon({accion: "admin_obra", archivo}, 90);
+  if (!x.ok) throw new Error(x.error || "no se ha podido bajar");
+  const paq = typeof x.contenido === "string" ? JSON.parse(x.contenido) : x.contenido;
+  if (!paq || typeof paq !== "object") throw new Error("la obra no se puede leer");
+  paq.cliente = paq.cliente || {}; paq.huecos = Array.isArray(paq.huecos) ? paq.huecos : []; paq.fotos = Array.isArray(paq.fotos) ? paq.fotos : [];
+  return (cacheObras[archivo] = paq);
+}
+
+function pintarAjena() {
+  if (!esAdmin()) return ir("lista");
+  const p = personas().find(x => x.k === vista.k), info = p?.obras.find(o => o.archivo === vista.archivo);
+  const nombre = p?.nombre || "otra persona";
+  $("#titulo").textContent = info?.cliente || "Obra";
+  $("#abajo").innerHTML = "";
+  const paq = cacheObras[vista.archivo];
+  if (!paq) {
+    $("#pantalla").innerHTML = `<div class="vacio">Cargando la obra de ${esc(nombre)}…</div>`;
+    const archivo = vista.archivo;
+    bajarObra(archivo).then(() => { if (vista.p === "ajena" && vista.archivo === archivo) pintar(); })
+      .catch(e => { if (vista.p === "ajena" && vista.archivo === archivo)
+        $("#pantalla").innerHTML = `<div class="aviso">No se ha podido abrir esta obra (${esc(e.message)}). Mira que tengas internet y vuelve a intentarlo.</div>
+          <button class="boton claro" id="b-reintentar">🔄 Volver a intentarlo</button>`;
+        const b = $("#b-reintentar"); if (b) b.onclick = () => pintar(); });
+    return;
+  }
+  const c = paq.cliente, quien = paq.tomada_por || nombre;
+  const huecos = paq.huecos.map(h => completarHueco({medidas: {}, cantidad: 1, ...h, medidas: {...(h.medidas || {})}}));
+  const ya = obras.find(x => x.copiada_de === vista.archivo);
+  $("#pantalla").innerHTML =
+    `<div class="solo-ver">👀 Medida de <b>${esc(quien)}</b>, enviada ${esc(cuandoCorto(paq.enviada || info?.enviada))}. Solo para ver: no se puede cambiar.${ya ? "<br>Ya la copiaste a tus obras." : ""}</div>` +
+    `<div class="tarjeta"><div class="dato"><span class="gris">Cliente</span> <b>${esc(c.nombre || "Sin nombre")}</b></div>` +
+    (c.telefono ? `<div class="dato"><span class="gris">Teléfono</span> <a href="tel:${esc(c.telefono)}">${esc(c.telefono)}</a></div>` : "") +
+    (c.correo ? `<div class="dato"><span class="gris">Correo</span> ${esc(c.correo)}</div>` : "") +
+    (c.direccion ? `<div class="dato"><span class="gris">Dirección</span> ${esc(c.direccion)}</div>` : "") +
+    (paq.notas ? `<div class="dato"><span class="gris">Notas</span><br>${esc(paq.notas).replace(/\n/g, "<br>")}</div>` : "") + `</div>` +
+    `<div class="tarjeta"><b>Trabajos (${huecos.length})</b>` +
+    (huecos.length ? huecos.map((h, i) => {
+      const t = tipoDe(h.tipo);
+      return `<div class="hueco" style="display:block"><div style="display:flex;gap:10px;align-items:center"><span class="n">${i + 1}</span><div class="info">
+        <span class="medida">${esc(textoMedidas(h))}</span>${h.cantidad > 1 ? ` <b>× ${h.cantidad}</b>` : ""}<br>
+        <span class="gris">${esc(t ? t.descripcion : h.tipo || "tipo desconocido")} · ${esc(h.tipo || "")}${["cristal", "herrajes"].includes(t?.clase) ? "" : " · " + esc(h.color || "")}${h.ubicacion ? " · " + esc(h.ubicacion) : ""}</span>${extrasHueco(h) ? `<br><span class="gris">${esc(extrasHueco(h))}</span>` : ""}${h.notas ? `<br><span class="gris">Nota: ${esc(h.notas)}</span>` : ""}</div></div>
+        <div class="dib-ajeno" data-dib-ajeno="${i}"></div></div>`;
+    }).join("") : `<div class="vacio">Sin trabajos.</div>`) + `</div>` +
+    (paq.fotos.length ? `<div class="tarjeta"><b>📷 Fotos de la obra (${paq.fotos.length})</b><div class="fotos">` +
+      paq.fotos.map((f, i) => `<div class="foto"><img data-ver-ajena="${i}" alt="" src="${esc(f.datos || "")}"><div class="gris">${esc(f.nota || "")}</div></div>`).join("") + `</div></div>` : "");
+  $("#abajo").innerHTML = `<button class="boton amarillo" id="b-copiar-obra">📥 Copiar a mis obras</button>`;
+  // los dibujos, como en un trabajo propio
+  huecos.forEach((h, i) => {
+    const caja = document.querySelector(`[data-dib-ajeno="${i}"]`), t = tipoDe(h.tipo);
+    if (!caja || !t || t.clase === "herrajes") return;
+    try {
+      actual = {...h.medidas, bisagras: h.bisagras, manecilla: h.manecilla, abre: h.abre, apertura: h.apertura, tapajuntas: h.tapajuntas, enmarcado: h.enmarcado};
+      const anexos = (h.anexos || []).filter(a => tipoDe(a.tipo)).map(a => ({tipo: tipoDe(a.tipo), m: a, donde: a.donde, junto: a.junto, alinear: a.alinear}));
+      caja.innerHTML = dibujoVistas(t, actual, Math.min(560, caja.clientWidth || 340) / 2 + 20, anexos) || "";
+    } catch { caja.innerHTML = ""; }
+  });
+  actual = null;
+  document.querySelectorAll("[data-ver-ajena]").forEach(im => im.onclick = () => {
+    if (!im.src) return;
+    $("#visor img").src = im.src; $("#visor p").textContent = paq.fotos[+im.dataset.verAjena].nota || ""; $("#visor").hidden = false;
+  });
+  $("#b-copiar-obra").onclick = () => copiarObra(paq, quien, vista.archivo);
+}
+
+async function copiarObra(paq, quien, archivo) {
+  const ya = obras.find(x => x.copiada_de === archivo);
+  if (!confirm((ya ? "OJO: ya la copiaste antes a tus obras.\n\n" : "") +
+               `¿Copiar la obra «${paq.cliente.nombre || "sin nombre"}» de ${quien} a tus obras?\n\nPodrás cambiarla y enviarla como tuya. La de ${quien} no cambia.`)) return;
+  const b = $("#b-copiar-obra"); if (b) { b.disabled = true; b.textContent = "Copiando…"; }
+  const ahora = new Date(), id = "m" + Date.now();
+  const de = paq.enviada || paq.creada;
+  const nota = `Copiada de la medida de ${quien} del ${de ? fecha(de) : "?"}.`;
+  const o = {id, creada: ahora.toISOString(), copiada_de: archivo,
+             cliente: {nombre: "", telefono: "", correo: "", direccion: "", ...JSON.parse(JSON.stringify(paq.cliente || {}))},
+             notas: (paq.notas ? paq.notas + "\n" : "") + nota,
+             huecos: JSON.parse(JSON.stringify(paq.huecos || [])).map(h => completarHueco({medidas: {}, cantidad: 1, ...h})),
+             fotos: [], enviada: null};
+  for (const f of paq.fotos || []) {
+    if (!f || !f.datos) continue;
+    try { const fid = "f" + Date.now() + Math.random().toString(36).slice(2, 6);
+          await fotoBD("poner", {id: fid, obra: id, datos: f.datos}); o.fotos.push({id: fid, nota: f.nota || ""}); }
+    catch { alert("No se ha podido copiar una de las fotos."); }
+  }
+  obras.push(o); guardar(); try { navigator.storage?.persist?.(); } catch {}
+  alert("✔ Copiada a tus obras. Ahora puedes cambiarla y enviarla.");
+  ir("obra", {id});
 }
 
 // Cómo instalar la app en otro móvil, dentro de «Administrar» (14-12-2026, Valentín: «necesito que dentro del boton
@@ -449,12 +623,14 @@ function pintarLista() {
   $("#titulo").textContent = "POLCO";
   const quien = localStorage.getItem(QUIEN) || "";
   $("#pantalla").innerHTML =
-    (esAdmin() && pendientes.length ? `<div class="aviso" id="b-ver-solicitudes">🔔 ${pendientes.map(m => `Nueva solicitud de permiso: <b>${esc(m.nombre || "sin nombre")}</b> · código <b>${esc(m.codigo || "?")}</b>`).join("<br>")}<br><u>Abrir «Administrar»</u></div>` : "") +
+    tarjetaEquipo() + (esAdmin() && pendientes.length ? `<div class="aviso" id="b-ver-solicitudes">🔔 ${pendientes.map(m => `Nueva solicitud de permiso: <b>${esc(m.nombre || "sin nombre")}</b> · código <b>${esc(m.codigo || "?")}</b>`).join("<br>")}<br><u>Abrir «Administrar»</u></div>` : "") +
+    (esAdmin() ? `<h3 style="margin:14px 4px 6px">Mis obras</h3>` : "") +
     `<p class="gris" style="margin:2px 4px 10px">Medidas de <b>${esc(quien)}</b> · <a href="#" id="b-cambiar-quien" style="color:var(--suave)">cambiar</a>` +
     (hayBuzon() ? ` · <a href="#" id="b-tengo-codigo" style="color:var(--suave)">Tengo un código</a>` : "") + `</p>` +
     (obras.length ? obras.slice().sort((a, b) => b.creada.localeCompare(a.creada)).map(o => {
       const marca = !o.enviada ? `<span class="marca">Sin enviar</span>` :
-        o.cambiada ? `<span class="marca cambiada">Cambiada: envíala otra vez</span>` : `<span class="marca enviada">✔ Enviada</span>`;
+        o.cambiada ? `<span class="marca cambiada">Cambiada: envíala otra vez</span>` :
+        o.sin_confirmar ? `<span class="marca sin-confirmar">⚠ Sin confirmar</span>` : `<span class="marca enviada">✔ Enviada</span>`;
       return `<div class="tarjeta obra" data-obra="${esc(o.id)}"><div class="info"><b>${esc(o.cliente.nombre || "Sin nombre")}</b>
         <span class="gris">${esc(o.cliente.direccion || "")}${o.cliente.direccion ? " · " : ""}${o.huecos.length} trabajo${o.huecos.length === 1 ? "" : "s"}${o.fotos?.length ? ` · ${o.fotos.length} foto${o.fotos.length === 1 ? "" : "s"}` : ""} · ${fecha(o.creada)}</span></div><div class="lado">${marca}<button type="button" class="papelera" data-borrar="${esc(o.id)}" aria-label="Borrar esta obra">🗑</button></div></div>`;
     }).join("") : `<div class="vacio">📏<br>Aún no hay obras en este móvil.<br>Pulsa «Obra nueva» para empezar.</div>`);
@@ -466,12 +642,14 @@ function pintarLista() {
   };
   if ($("#b-tengo-codigo")) $("#b-tengo-codigo").onclick = e => { e.preventDefault(); ir("codigo"); };
   if ($("#b-ver-solicitudes")) $("#b-ver-solicitudes").onclick = () => ir("admin");
+  enlazarEquipo();
   // borrar una obra desde la lista (07-12-2026, Valentín: «que se puedan eliminar … poner un boton»)
   document.querySelectorAll("[data-borrar]").forEach(b => b.onclick = e => {
     e.stopPropagation();
     const o = obras.find(x => x.id === b.dataset.borrar); if (!o) return;
     if (!confirm(`¿Borrar la obra «${o.cliente.nombre || "sin nombre"}» de este móvil?` +
-                 (o.enviada && !o.cambiada ? "" : "\n\nOJO: " + (o.enviada ? "tiene cambios que no has enviado." : "aún no la has enviado al ordenador.")))) return;
+                 (o.enviada && !o.cambiada && !o.sin_confirmar ? "" : "\n\nOJO: " + (!o.enviada ? "aún no la has enviado al ordenador." :
+                   o.cambiada ? "tiene cambios que no has enviado." : "se guardó como archivo y no se sabe si ha llegado al ordenador.")))) return;
     borrarFotosDe(o); obras = obras.filter(x => x !== o); guardar(); pintar();
   });
   $("#b-nueva").onclick = () => {
@@ -504,7 +682,9 @@ function pintarObra() {
       `<button type="button" class="quitar" data-quitar-foto="${i}">✕</button></div>`).join("") + `</div>` +
     `<label class="boton claro" style="text-align:center;margin-top:10px">📷 Hacer o elegir fotos<input type="file" id="f-foto" accept="image/*" multiple hidden></label>` +
     `<div class="gris" id="f-estado"></div></div>` +
-    (o.enviada ? `<p class="gris">Enviada el ${fecha(o.enviada)}.${o.cambiada ? " Has cambiado algo después: vuelve a enviarla." : ""}</p>` : "") +
+    (o.enviada ? (o.sin_confirmar
+      ? `<div class="aviso">⚠ Sin confirmar: guardada como archivo el ${fecha(o.enviada)}; comprueba que ha llegado al ordenador.${o.cambiada ? " Has cambiado algo después: vuelve a enviarla." : ""}</div>`
+      : `<p class="gris">Enviada el ${fecha(o.enviada)}.${o.cambiada ? " Has cambiado algo después: vuelve a enviarla." : ""}</p>`) : "") +
     `<button class="boton rojo" id="b-borrar">🗑 Borrar esta obra del móvil</button>`;
   $("#abajo").innerHTML = `<button class="boton verde" id="b-enviar">📤 Enviar al ordenador</button>`;
   const cambio = () => {
@@ -516,7 +696,8 @@ function pintarObra() {
   $("#b-hueco").onclick = () => ir("hueco", {id: o.id, i: -1});
   document.querySelectorAll("[data-hueco]").forEach(d => d.onclick = () => ir("hueco", {id: o.id, i: +d.dataset.hueco}));
   $("#b-borrar").onclick = () => {
-    if (!confirm(`¿Borrar la obra «${o.cliente.nombre || "sin nombre"}» de este móvil?` + (o.enviada ? "" : "\n\nOJO: aún no la has enviado al ordenador."))) return;
+    if (!confirm(`¿Borrar la obra «${o.cliente.nombre || "sin nombre"}» de este móvil?` + (!o.enviada ? "\n\nOJO: aún no la has enviado al ordenador." :
+                 o.sin_confirmar ? "\n\nOJO: se guardó como archivo y no se sabe si ha llegado al ordenador." : ""))) return;
     borrarFotosDe(o); obras = obras.filter(x => x !== o); guardar(); ir("lista");
   };
   $("#b-enviar").onclick = () => enviar(o);
@@ -901,9 +1082,15 @@ async function enviar(o) {
   const ahora = new Date();
   const paquete = {tipo_archivo: "obra_movil_polco", version: 1, id: o.id, creada: o.creada, enviada: ahora.toISOString(),
                    tomada_por: localStorage.getItem(QUIEN) || "", cliente: o.cliente, notas: o.notas, huecos: o.huecos, fotos: []};
-  for (const f of o.fotos || []) {  // las fotos van dentro del archivo
-    try { const x = await fotoBD("leer", f.id); if (x) paquete.fotos.push({nota: f.nota || "", datos: x.datos}); } catch {}
+  // Las fotos van dentro del archivo. Si una no se puede leer, va marcada «falta» en su sitio: el ordenador conserva la
+  // que ya tenía (14-12-2026, Valentín: «si hazlo»; antes se saltaba y el ordenador borraba la de antes).
+  let faltan = 0;
+  for (const f of o.fotos || []) {
+    let x = null; try { x = await fotoBD("leer", f.id); } catch {}
+    if (x && x.datos) paquete.fotos.push({id: f.id, nota: f.nota || "", datos: x.datos});
+    else { paquete.fotos.push({id: f.id, nota: f.nota || "", falta: true}); faltan++; }
   }
+  if (faltan && !confirm(`${faltan === 1 ? "Una foto no se puede leer" : faltan + " fotos no se pueden leer"} en este móvil. Si el ordenador ya la tenía, la conserva.\n\n¿Enviar igualmente?`)) return;
   const limpio = (o.cliente.nombre || "sin nombre").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^\w\- ]+/g, "").trim().slice(0, 40);
   const sello = ahora.toISOString().slice(0, 16).replace("T", " ").replace(":", "");
   const nombre = `Obra movil ${limpio} ${sello}.json`;
@@ -916,7 +1103,7 @@ async function enviar(o) {
     const r = await mandarAlBuzon(bz, nombre, texto);
     if (boton) { boton.disabled = false; boton.textContent = "📤 Enviar al ordenador"; }
     if (r === true) {
-      o.enviada = ahora.toISOString(); o.cambiada = false; guardar(); pintar();
+      o.enviada = ahora.toISOString(); o.cambiada = false; o.sin_confirmar = false; guardar(); pintar();
       alert("✔ Obra enviada.\n\nLlegará sola al programa del ordenador en cuanto esté abierto (como mucho, un par de minutos).");
       return;
     }
@@ -934,11 +1121,12 @@ async function enviar(o) {
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
     alert("Se ha descargado «" + nombre + "».\n\nGuárdalo en la carpeta «Obras del móvil» de la nube (Google Drive, OneDrive…) para que le llegue al ordenador.");
   }
-  o.enviada = ahora.toISOString(); o.cambiada = false; guardar(); pintar();
+  // Guardada como archivo: no se sabe si llega (14-12-2026): «⚠ Sin confirmar» hasta que se envíe bien por internet
+  o.enviada = ahora.toISOString(); o.cambiada = false; o.sin_confirmar = true; guardar(); pintar();
 }
 
 $("#visor").onclick = () => $("#visor").hidden = true;
-$("#b-volver").onclick = () => vista.p === "hueco" ? ir("obra", {id: vista.id}) : ir("lista");
+$("#b-volver").onclick = () => vista.p === "hueco" ? ir("obra", {id: vista.id}) : vista.p === "ajena" ? ir("persona", {k: vista.k}) : ir("lista");
 $("#b-admin").onclick = () => { ir("admin"); mirarSolicitudes(false).then(() => { if (vista.p === "admin") pintar(); }); };
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") mirarPermiso(); });
 
