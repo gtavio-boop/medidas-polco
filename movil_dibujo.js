@@ -3,6 +3,18 @@ const mm = n => (Math.round(n * 10) / 10).toLocaleString("es-ES");
 // ------------------------------------------------------------ dibujo
 // Una ventana o puerta dibujada en (x0, y0) a escala k (px por mm). o: {col, fondo, hoja, flecha, ins}
 function ventanaSVG(tipo, m, x0, y0, k, o) {
+  if (esInclinado(tipo, m)) {  // fijo con la parte de arriba inclinada (16-12-2026)
+    const w = (+m.B || 0) * k, hl = (+m.A || 0) * k, hr = (+m.A2 || 0) * k, h = Math.max(hl, hr), d = o.ins, yb = y0 + h;
+    const yTop = x => yb - hl + (hl - hr) * (x - x0) / Math.max(1, w), sec = Math.hypot(w, hl - hr) / Math.max(1, w);
+    const pts = l => l.map(p => p.join(",")).join(" ");
+    let s = `<polygon points="${pts([[x0, yTop(x0)], [x0 + w, yTop(x0 + w)], [x0 + w, yb], [x0, yb]])}" fill="${o.fondo}" stroke="${o.col}" stroke-width="2"/>` +
+      `<polygon points="${pts([[x0 + d, yTop(x0 + d) + d * sec], [x0 + w - d, yTop(x0 + w - d) + d * sec], [x0 + w - d, yb - d], [x0 + d, yb - d]])}" fill="none" stroke="${o.hoja}"/>` +
+      `<line x1="${x0 + w * 0.3}" y1="${yb - h * 0.3}" x2="${x0 + w * 0.55}" y2="${yb - Math.min(hl, hr) * 0.6}" stroke="${o.hoja}" stroke-opacity=".45"/>`;
+    if (o.textos) s += `<text x="${x0 + w / 2}" y="${yb - d - 8}" text-anchor="middle" fill="#666">fijo inclinado</text>` +
+      `<text x="${x0 + d + 4}" y="${yb - Math.min(hl, 2 * h / 3) / 2}" fill="#1f4e79" font-size="10">${mm(+m.A)}</text>` +
+      `<text x="${x0 + w - d - 4}" y="${yb - Math.min(hr, 2 * h / 3) / 2}" text-anchor="end" fill="#1f4e79" font-size="10">${mm(+m.A2)}</text>`;
+    return s;
+  }
   const conN = (tipo?.medidas || []).includes("N");
   const w = ((+m.B || 0) + (conN ? 0 : (+m.B1 || 0))) * k, h = ((+m.A || 0) + (+m.A1 || 0) + subeEscalera(tipo, m)) * k, a1 = (+m.A1 || 0) * k, d = o.ins;
   let s = `<rect x="${x0}" y="${y0}" width="${w}" height="${h}" fill="${o.fondo}" stroke="${o.col}" stroke-width="2"/>`;
@@ -360,8 +372,15 @@ function enlazarGrados(caja, campo) {
 // Lo que sube en el dibujo: el desnivel D, pero como poco un 30 % del largo, para que siempre se vea inclinada
 // (11-12-2026, Valentín: «el dibujo debería de salir inclinado», con D = 25). Las medidas que se escriben son las reales.
 const subeEscalera = (t, mm_) => esEscalera(t) ? Math.max(Math.max(0, +mm_.D || 0), 0.3 * (+mm_.B || 0)) : 0;
+// Fuera de escuadra (16-12-2026, Valentín: «quiero poder hacer fuera de tiros, en las carpinterias de aluminio» → «Las dos
+// cosas»). forma "descuadrado": el hueco mide distinto en cada sitio (AI, AD altos; BA, BB anchos) y se hace a la menor.
+// forma "inclinado" (solo fijos): A = alto de la izquierda, A2 = alto de la derecha.
+const esInclinado = (t, m) => t?.clase === "fijo" && m?.forma === "inclinado" && +m.A2 > 0;
+const altoPieza = (t, m) => esInclinado(t, m) ? Math.max(+m.A || 0, +m.A2 || 0) : (+m.A || 0);
+const CLASES_FORMA = ["ventana", "puerta", "corredera", "fijo", "vaivén"];
+const altoCristal = p => p.alto2 ? `${mm(p.alto)} / ${mm(p.alto2)}` : mm(p.alto);
 function colocar(tipo, m, anexos = []) {
-  const tam = (t, mm_) => ({w: (+mm_.B || 0) + ((t?.medidas || []).includes("N") ? 0 : (+mm_.B1 || 0)), h: (+mm_.A || 0) + (+mm_.A1 || 0) + subeEscalera(t, mm_)});
+  const tam = (t, mm_) => ({w: (+mm_.B || 0) + ((t?.medidas || []).includes("N") ? 0 : (+mm_.B1 || 0)), h: altoPieza(t, mm_) + (+mm_.A1 || 0) + subeEscalera(t, mm_)});
   const piezas = [{tipo, m, x: 0, y: 0, ...tam(tipo, m)}];
   for (const a of anexos) {
     const r = piezas[Math.min(+a.junto || 0, piezas.length - 1)], t = tam(a.tipo, a.m);

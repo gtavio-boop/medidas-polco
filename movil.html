@@ -210,8 +210,9 @@ const medidasDe = t => t?.clase === "herrajes" ? [] : ["B", "A", ...(t ? t.medid
 function textoMedidas(h) {
   const t = tipoDe(h.tipo), m = h.medidas || {};
   if (t?.clase === "herrajes") { const n = (h.accesorios || []).length; return `${n} herraje${n === 1 ? "" : "s"}`; }
-  let s = `${m.B || "?"} × ${m.A || "?"}`;
+  let s = `${m.B || "?"} × ${m.A || "?"}` + (h.forma === "inclinado" && m.A2 ? ` / ${m.A2} (arriba inclinado)` : "");
   for (const k of medidasDe(t).slice(2)) if (m[k]) s += ` · ${k} ${m[k]}`;
+  if (h.forma === "descuadrado") s += ` (fuera de escuadra: ancho ${m.BA || "?"}/${m.BB || "?"}, alto ${m.AI || "?"}/${m.AD || "?"})`;
   return s;
 }
 function fecha(iso) { const d = new Date(iso); return d.toLocaleDateString("es-ES") + " " + d.toLocaleTimeString("es-ES", {hour: "2-digit", minute: "2-digit"}); }
@@ -486,7 +487,7 @@ function pintarAjena() {
     const caja = document.querySelector(`[data-dib-ajeno="${i}"]`), t = tipoDe(h.tipo);
     if (!caja || !t || t.clase === "herrajes") return;
     try {
-      actual = {...h.medidas, bisagras: h.bisagras, manecilla: h.manecilla, abre: h.abre, apertura: h.apertura, tapajuntas: h.tapajuntas, enmarcado: h.enmarcado};
+      actual = {...h.medidas, forma: h.forma, bisagras: h.bisagras, manecilla: h.manecilla, abre: h.abre, apertura: h.apertura, tapajuntas: h.tapajuntas, enmarcado: h.enmarcado};
       const anexos = (h.anexos || []).filter(a => tipoDe(a.tipo)).map(a => ({tipo: tipoDe(a.tipo), m: a, donde: a.donde, junto: a.junto, alinear: a.alinear}));
       caja.innerHTML = dibujoVistas(t, actual, Math.min(560, caja.clientWidth || 340) / 2 + 20, anexos) || "";
     } catch { caja.innerHTML = ""; }
@@ -792,10 +793,31 @@ function leerCristal(actual, k, valor) {  // devuelve el cristal nuevo
   if (k === "cri-acab") return cristalDe(C.find(x => x.tipo === actual.tipo && x.acabado === valor));
   return cristalDe(C.find(x => x.codigo === valor));
 }
-function camposMedidas(t, x, pre) {
+// Fuera de escuadra (16-12-2026, Valentín: «quiero poder hacer fuera de tiros»): igual que en el ordenador. «descuadrado»:
+// se mide el ancho arriba y abajo y el alto a cada lado, y el ancho y el alto salen solos (la medida menor). «inclinado»
+// (solo fijos): alto a la izquierda (A) y a la derecha (A2).
+const EXTRAS_FORMA = {descuadrado: ["BA", "BB", "AI", "AD"], inclinado: ["A2"]};
+function aLaMenor(h) {
+  if (h.forma !== "descuadrado" || h.anexos?.length) return;
+  const t = tipoDe(h.tipo), m = h.medidas, menor = (a, b) => Math.min(...[a, b].map(x => +x || 0).filter(x => x > 0)) || 0;
+  m.A = Math.max(0, menor(m.AI, m.AD) - (t?.medidas.includes("A1") ? +m.A1 || 0 : 0));
+  m.B = Math.max(0, menor(m.BA, m.BB) - (t?.medidas.includes("B1") ? +m.B1 || 0 : 0));
+}
+function camposMedidas(t, x, pre, forma = "") {
   const n = nombresMedidas(t), ms = medidasDe(t);
-  const campo = k => `<div><label>${esc(n[k] || k)}</label><input class="num" type="number" min="0" inputmode="numeric" data-k="${pre}m.${k}" value="${x[k] || ""}" placeholder="${k === "N" ? "nº" : "mm"}"></div>`;
-  return (ms.length ? `<div class="fila">${ms.slice(0, 2).map(campo).join("")}</div>` : "") + ms.slice(2).map(campo).join("") +
+  if (forma === "inclinado") Object.assign(n, {A: "Alto a la izquierda (mm)", A2: "Alto a la derecha (mm)"}), ms.splice(2, 0, "A2");
+  const fijas = forma === "descuadrado" ? ["A", "B"] : [];
+  const campo = k => `<div><label>${esc(n[k] || k)}</label><input class="num" type="number" min="0" inputmode="numeric" data-k="${pre}m.${k}" value="${x[k] || ""}" placeholder="${k === "N" ? "nº" : "mm"}"${fijas.includes(k) ? ` readonly style="background:#eee" title="Sale solo: la medida menor del hueco"` : ""}></div>`;
+  const conForma = !pre && CLASES_FORMA.includes(t?.clase);
+  const nh = {BA: "Ancho arriba (mm)", BB: "Ancho abajo (mm)", AI: "Alto a la izquierda (mm)", AD: "Alto a la derecha (mm)"};
+  const campoH = k => `<div><label>${nh[k]}</label><input class="num" type="number" min="0" inputmode="numeric" data-k="m.${k}" value="${x[k] || ""}" placeholder="mm"></div>`;
+  return (conForma ? `<label>Hueco</label><select data-k="forma"><option value="">En escuadra (normal)</option>` +
+      `<option value="descuadrado"${forma === "descuadrado" ? " selected" : ""}>Fuera de escuadra (mide distinto en cada sitio)</option>` +
+      (t.clase === "fijo" ? `<option value="inclinado"${forma === "inclinado" ? " selected" : ""}>Con la parte de arriba inclinada</option>`
+                          : `<option disabled>Arriba inclinado: solo en fijos (añade un fijo arriba)</option>`) + `</select>` : "") +
+    (forma === "descuadrado" ? `<div class="fila">${campoH("BA")}${campoH("BB")}</div><div class="fila">${campoH("AI")}${campoH("AD")}</div>` +
+      `<div class="gris">El ancho y el alto salen solos: la medida menor, para que entre.</div>` : "") +
+    (ms.length ? `<div class="fila">${ms.slice(0, 2).map(campo).join("")}</div>` : "") + ms.slice(2).map(campo).join("") +
     (!pre && esEscalera(t) ? `<div><label>o la inclinación (grados)</label><input class="num" type="number" min="0" max="80" step="0.1" inputmode="decimal" data-grados placeholder="°"></div>` : "");
 }
 
@@ -821,6 +843,7 @@ function pintarHueco() {
     const colores = clave === "precercos" ? ["BRUTO", ...DATOS.colores.filter(c => c !== "BRUTO")] : DATOS.colores;
     if (!colores.includes(h.color)) colores.unshift(h.color);
     const ms = medidasDe(t);
+    if (!CLASES_FORMA.includes(t.clase) || (h.forma === "inclinado" && t.clase !== "fijo")) h.forma = "";
     let paso = 0;
     const cab = txt => `<h3 class="paso"><span class="n">${++paso}</span>${esc(txt)}</h3>`;
     let html = `<div class="tarjeta"><div class="cats" id="cats">` +
@@ -832,7 +855,7 @@ function pintarHueco() {
       (series.length > 1 || clave !== "herrajes" ? `<label>Serie</label><select data-k="serie"${SERIES_PREFERIDAS.includes(t.serie) ? ` style="color:${COLOR_GUSTAVO}"` : ""}>${opcionesSeries(series, t.serie)}</select>` : "") +
       (tipos.length > 1 ? `<label>Tipo</label><select data-k="tipo">${opc(tipos.map(x => [x.codigo, `${x.descripcion} (${x.codigo})`]), h.tipo)}</select>` : "") +
       `<div class="gris" style="margin-top:6px">${esc(t.titulo)}</div>` +
-      camposSentido(t, h, "") + camposMedidas(t, h.medidas, "") +
+      camposSentido(t, h, "") + camposMedidas(t, h.medidas, "", h.forma || "") +
       `<div class="fila"><div><label>Cantidad</label><input class="num" type="number" min="1" inputmode="numeric" data-k="cantidad" value="${h.cantidad || 1}"></div>` +
       `<div><label>Dónde va</label><input data-k="ubicacion" value="${esc(h.ubicacion)}" placeholder="Cocina, salón…"></div></div></div>`;
     // 2 · color y cristal
@@ -914,7 +937,7 @@ function pintarHueco() {
   // Dibujo como en el ordenador (07-12-2026, Valentín: «no se ve el dibujo en lo que voy haciendo en la app del movil»):
   // se rehace con cada número que se escribe
   // Tramos del tapajuntas numerados como en el dibujo; los de antes (por lados) pasan a números quitados, como el ordenador
-  const piezasHueco = () => colocar(tipoDe(h.tipo), {...h.medidas}, (h.anexos || []).filter(a => tipoDe(a.tipo))
+  const piezasHueco = () => colocar(tipoDe(h.tipo), {...h.medidas, forma: h.forma}, (h.anexos || []).filter(a => tipoDe(a.tipo))
     .map(a => ({tipo: tipoDe(a.tipo), m: a, donde: a.donde, junto: a.junto, alinear: a.alinear}))).piezas;
   const tramosHueco = () => {
     const tj = h.tapajuntas; if (!tj) return [];
@@ -938,7 +961,7 @@ function pintarHueco() {
   const pintarDibujo = () => {
     const caja = $("#dib"); if (!caja || caja.hidden) return;
     const t = tipoDe(h.tipo);
-    actual = {...h.medidas, bisagras: h.bisagras, manecilla: h.manecilla, abre: h.abre, apertura: h.apertura, tapajuntas: h.tapajuntas, enmarcado: h.enmarcado};
+    actual = {...h.medidas, forma: h.forma, bisagras: h.bisagras, manecilla: h.manecilla, abre: h.abre, apertura: h.apertura, tapajuntas: h.tapajuntas, enmarcado: h.enmarcado};
     const anexos = (h.anexos || []).filter(a => tipoDe(a.tipo)).map(a => ({tipo: tipoDe(a.tipo), m: a, donde: a.donde, junto: a.junto, alinear: a.alinear}));
     let svg = "";
     try { svg = dibujoVistas(t, actual, Math.min(560, caja.clientWidth || 340) / 2 + 20, anexos); } catch (e) { svg = ""; }
@@ -960,7 +983,23 @@ function pintarHueco() {
     let m;
     if (k === "serie") { h.tipo = DATOS.tipos.find(x => x.serie === v && cat[2].includes(x.clase)).codigo; return true; }
     if (k === "tipo") { h.tipo = v; return true; }
-    if ((m = k.match(/^m\.(\w+)$/))) { h.medidas[m[1]] = Math.round(+v || 0); return false; }
+    if ((m = k.match(/^m\.(\w+)$/))) {
+      h.medidas[m[1]] = Math.round(+v || 0);
+      if (h.forma === "descuadrado" && ["AI", "AD", "BA", "BB", "A1", "B1"].includes(m[1])) {  // A y B salen solos
+        aLaMenor(h); for (const q of ["A", "B"]) { const i = document.querySelector(`[data-k="m.${q}"]`); if (i) i.value = h.medidas[q] || ""; }
+      }
+      return false;
+    }
+    if (k === "forma") {
+      h.forma = v; const m0 = h.medidas, tt = tipoDe(h.tipo);
+      if (v === "descuadrado") {  // de partida, las medidas que ya había
+        const alto = (+m0.A || 0) + (tt.medidas.includes("A1") ? +m0.A1 || 0 : 0), ancho = (+m0.B || 0) + (tt.medidas.includes("B1") ? +m0.B1 || 0 : 0);
+        for (const [q, x] of [["AI", alto], ["AD", alto], ["BA", ancho], ["BB", ancho]]) if (!m0[q] && x) m0[q] = x;
+        aLaMenor(h);
+      }
+      if (v === "inclinado" && !m0.A2) m0.A2 = m0.A;
+      return true;
+    }
     if (k === "cantidad") { h.cantidad = Math.max(1, Math.round(+v || 1)); return false; }
     if (k === "colocacion") { h.colocacion = Math.max(0, +String(v).replace(",", ".") || 0); return false; }
     if (["ubicacion", "notas"].includes(k)) { h[k] = v; return false; }
@@ -1050,7 +1089,9 @@ function pintarHueco() {
   $("#b-cancelar").onclick = () => ir("obra", {id: o.id});
   $("#b-listo").onclick = () => {
     document.querySelectorAll("[data-k]").forEach(el => { if (el.tagName !== "SELECT" && el.type !== "checkbox") poner(el.dataset.k, el); });
-    const t = tipoDe(h.tipo), ms = medidasDe(t);
+    aLaMenor(h);
+    const t = tipoDe(h.tipo), ms = medidasDe(t).concat(EXTRAS_FORMA[h.forma] || []);
+    if (!h.forma) delete h.forma;
     const faltan = ms.filter(k => ["A", "B"].includes(k) && !h.medidas[k]);
     if (faltan.length && !confirm("Falta " + faltan.map(k => k === "A" ? "el alto" : "el ancho").join(" y ") + ". ¿Guardarlo igualmente?")) return;
     if (t.clase === "herrajes" && !h.accesorios.length && !confirm("No has puesto ningún herraje. ¿Guardarlo igualmente?")) return;
