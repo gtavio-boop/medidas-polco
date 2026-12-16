@@ -1,6 +1,34 @@
 // Sacado de web/index.html (programa del ordenador) por movil.dibujo_js(): no cambiar aquí.
 const mm = n => (Math.round(n * 10) / 10).toLocaleString("es-ES");
 // ------------------------------------------------------------ dibujo
+// Travesaños dentro de un fijo (16-12-2026, Valentín, obra 518/2026 de OPERA): TV verticales y TH horizontales,
+// repartidos (o el horizontal a la altura HT, al centro, desde abajo). Como en OPERA: los horizontales enteros y los
+// verticales entre ellos. yTopIn(x) = y de la cara de dentro del marco de arriba (recto o inclinado).
+const travFijo = m => ({nv: Math.max(0, Math.min(20, Math.floor(+m?.TV || 0))), nh: Math.max(0, Math.min(20, Math.floor(+m?.TH || 0))), ht: +m?.HT || 0});
+function travesanosSVG(m, x0, yb, w, yTopIn, d, k, o) {
+  const {nv, nh, ht} = travFijo(m), xl = x0 + d, xr = x0 + w - d, ybi = yb - d, tv = Math.max(3, 30 * k);
+  const cw = (xr - xl - nv * tv) / (nv + 1), xs = Array.from({length: nv + 1}, (_, i) => xl + i * (cw + tv));
+  const luzMin = ybi - Math.max(yTopIn(xl), yTopIn(xr));
+  let tops = [];  // y de arriba de cada travesaño horizontal, del de abajo al de arriba
+  if (nh === 1 && ht > 0 && yb - ht * k - tv / 2 > ybi - luzMin + 3 && yb - ht * k + tv / 2 < ybi - 3) tops = [yb - ht * k - tv / 2];
+  else { const fh = (luzMin - nh * tv) / (nh + 1); tops = Array.from({length: nh}, (_, i) => ybi - (i + 1) * fh - (i + 1) * tv); }
+  const pts = l => l.map(p => p.map(n => n.toFixed(1)).join(",")).join(" ");
+  const est = `fill="${o.fondo}" stroke="${o.hoja}"`;
+  let s = "";
+  const filas = [ybi, ...tops].map((abajo, r) => ({abajo, arriba: r < nh ? (x => tops[r] + tv) : yTopIn}));
+  for (const f of filas) {
+    for (let i = 1; i <= nv; i++) {
+      const xa = xs[i - 1] + cw, xb = xa + tv;
+      s += `<polygon points="${pts([[xa, f.abajo], [xb, f.abajo], [xb, f.arriba(xb)], [xa, f.arriba(xa)]])}" ${est}/>`;
+    }
+    for (const xa of xs) {  // un reflejo en cada cristal
+      const xb = xa + cw, alto = f.abajo - Math.max(f.arriba(xa), f.arriba(xb));
+      if (alto > 8 && cw > 8) s += `<line x1="${(xa + cw * 0.3).toFixed(1)}" y1="${(f.abajo - alto * 0.3).toFixed(1)}" x2="${(xa + cw * 0.62).toFixed(1)}" y2="${(f.abajo - alto * 0.62).toFixed(1)}" stroke="${o.hoja}" stroke-opacity=".45"/>`;
+    }
+  }
+  for (const y of tops) s += `<rect x="${xl}" y="${y.toFixed(1)}" width="${Math.max(0, xr - xl)}" height="${tv.toFixed(1)}" ${est}/>`;
+  return s;
+}
 // Una ventana o puerta dibujada en (x0, y0) a escala k (px por mm). o: {col, fondo, hoja, flecha, ins}
 function ventanaSVG(tipo, m, x0, y0, k, o) {
   if (esInclinado(tipo, m)) {  // fijo con la parte de arriba inclinada (16-12-2026)
@@ -9,9 +37,12 @@ function ventanaSVG(tipo, m, x0, y0, k, o) {
     const pts = l => l.map(p => p.join(",")).join(" ");
     let s = `<polygon points="${pts([[x0, yTop(x0)], [x0 + w, yTop(x0 + w)], [x0 + w, yb], [x0, yb]])}" fill="${o.fondo}" stroke="${o.col}" stroke-width="2"/>` +
       `<polygon points="${pts([[x0 + d, yTop(x0 + d) + d * sec], [x0 + w - d, yTop(x0 + w - d) + d * sec], [x0 + w - d, yb - d], [x0 + d, yb - d]])}" fill="none" stroke="${o.hoja}"/>` +
-      `<line x1="${x0 + w * 0.3}" y1="${yb - h * 0.3}" x2="${x0 + w * 0.55}" y2="${yb - Math.min(hl, hr) * 0.6}" stroke="${o.hoja}" stroke-opacity=".45"/>`;
-    if (o.textos) s += `<text x="${x0 + w / 2}" y="${yb - d - 8}" text-anchor="middle" fill="#666">fijo inclinado</text>` +
-      `<text x="${x0 + d + 4}" y="${yb - Math.min(hl, 2 * h / 3) / 2}" fill="#1f4e79" font-size="10">${mm(+m.A)}</text>` +
+      (travFijo(m).nv || travFijo(m).nh ? travesanosSVG(m, x0, yb, w, x => yTop(x) + d * sec, d, k, o) :
+      `<line x1="${x0 + w * 0.3}" y1="${yb - h * 0.3}" x2="${x0 + w * 0.55}" y2="${yb - Math.min(hl, hr) * 0.6}" stroke="${o.hoja}" stroke-opacity=".45"/>`);
+    if (o.textos) s += `<text x="${x0 + w / 2}" y="${yb - d - 8}" text-anchor="middle" fill="#666">fijo inclinado</text>`;
+    // los dos altos dentro solo en un conjunto; solo, van por fuera como cotas (16-12-2026, Valentín: «quiero que el
+    // 1200 lo marque por fuera como el 1400 y el 3000»)
+    if (o.textos && !o.cotasFuera) s += `<text x="${x0 + d + 4}" y="${yb - Math.min(hl, 2 * h / 3) / 2}" fill="#1f4e79" font-size="10">${mm(+m.A)}</text>` +
       `<text x="${x0 + w - d - 4}" y="${yb - Math.min(hr, 2 * h / 3) / 2}" text-anchor="end" fill="#1f4e79" font-size="10">${mm(+m.A2)}</text>`;
     return s;
   }
@@ -163,6 +194,11 @@ function ventanaSVG(tipo, m, x0, y0, k, o) {
            `<line x1="${x + mw * 0.3}" y1="${y0 + h * 0.62}" x2="${x + mw * 0.62}" y2="${y0 + h * 0.3}" stroke="${o.hoja}" stroke-opacity=".45"/>`;
     }
     if (o.textos) s += `<text x="${x0 + w / 2}" y="${y0 + h / 2 + 4}" text-anchor="middle" fill="#666">techo de ${n} módulo${n > 1 ? "s" : ""} (visto desde arriba)</text>`;
+    return s;
+  }
+  if (tipo.clase === "fijo" && (travFijo(m).nv || travFijo(m).nh)) {  // fijo con travesaños (16-12-2026)
+    s += `<rect x="${x0 + d}" y="${y0 + d}" width="${Math.max(0, w - 2 * d)}" height="${Math.max(0, h - 2 * d)}" fill="none" stroke="${o.hoja}"/>` +
+         travesanosSVG(m, x0, y0 + h, w, () => y0 + d, d, k, o);
     return s;
   }
   if (tipo.clase === "fijo") {  // fijo: solo el cristal dentro del marco, sin hojas (05-12-2026)
@@ -376,6 +412,22 @@ const subeEscalera = (t, mm_) => esEscalera(t) ? Math.max(Math.max(0, +mm_.D || 
 // cosas»). forma "descuadrado": el hueco mide distinto en cada sitio (AI, AD altos; BA, BB anchos) y se hace a la menor.
 // forma "inclinado" (solo fijos): A = alto de la izquierda, A2 = alto de la derecha.
 const esInclinado = (t, m) => t?.clase === "fijo" && m?.forma === "inclinado" && +m.A2 > 0;
+// El hueco de verdad (forma «descuadrado») alrededor de la carpintería, que va a la medida menor: centrado y apoyado
+// abajo; si la diferencia es pequeña se exagera para que se vea (las medidas escritas son las reales). Puntos en mm,
+// como el dibujo (y hacia abajo): arriba-izq., arriba-der., abajo-der., abajo-izq.
+function huecoTorcido(m, B, A) {
+  if (m?.forma !== "descuadrado") return null;
+  // si falta una medida (0 o vacía) se toma la otra del mismo par (16-12-2026, Valentín: «no entiendo porque no sale
+  // el dibujo fuera de escuadra», con el ancho de arriba vacío)
+  const par = (x, y) => (+x || 0) > 0 ? +x : (+y || 0);
+  const AI = par(m.AI, m.AD), AD = par(m.AD, m.AI), BA = par(m.BA, m.BB), BB = par(m.BB, m.BA);
+  if (!(AI > 0 && AD > 0 && BA > 0 && BB > 0) || B <= 0 || A <= 0) return null;
+  const mA = Math.min(AI, AD), mB = Math.min(BA, BB), dmax = Math.max(Math.abs(AI - AD), Math.abs(BA - BB), BA - B, BB - B, AI - A, AD - A, 1);
+  const f = Math.max(1, Math.min(25, 0.15 * Math.max(A, B) / dmax)), g = 0.03 * Math.max(A, B);
+  const ba = (BA - mB) * f + (mB - B), bb = (BB - mB) * f + (mB - B), ai = (AI - mA) * f + (mA - A), ad = (AD - mA) * f + (mA - A);
+  const p = [[-ba / 2 - g, -ai - g], [B + ba / 2 + g, -ad - g], [B + bb / 2 + g, A + g], [-bb / 2 - g, A + g]];
+  return {p, f, AI, AD, BA, BB, x1: Math.min(p[0][0], p[3][0]), x2: Math.max(p[1][0], p[2][0]), y1: Math.min(p[0][1], p[1][1]), y2: A + g};
+}
 const altoPieza = (t, m) => esInclinado(t, m) ? Math.max(+m.A || 0, +m.A2 || 0) : (+m.A || 0);
 const CLASES_FORMA = ["ventana", "puerta", "corredera", "fijo", "vaivén"];
 const altoCristal = p => p.alto2 ? `${mm(p.alto)} / ${mm(p.alto2)}` : mm(p.alto);
@@ -407,23 +459,48 @@ function dibujo(tipo, m, ancho = 340, anexos = [], puntos = false, vista = "") {
   // solo lo lleva por dentro y solo se ve por dentro»). El enmarcado de tubo sí se ve por los dos lados.
   const tramos = vista === "fuera" ? [] : tramosTJ(c.piezas, ladosTJ(m)), tramosE = tramosTJ(c.piezas, ladosEnm(m, tipo));
   const cj = cajaTJ(c, tramos.filter(t => t.activo || m === actual).concat(tramosE.filter(t => t.activo))), mar = puntos ? 18 : 10;
+  // Hueco fuera de escuadra (16-12-2026): el hueco de verdad, detrás, en gris y discontinuo, con sus 4 medidas
+  const hq = anexos.length ? null : huecoTorcido(m, B, A);
+  if (hq) {
+    const k0 = Math.min((ancho - 60 - mar) / (cj.x2 - cj.x1), 260 / (cj.y2 - cj.y1)), lx = 34 / k0, ly = 14 / k0;
+    cj.x1 = Math.min(cj.x1, hq.x1 - lx); cj.x2 = Math.max(cj.x2, hq.x2 + lx);
+    cj.y1 = Math.min(cj.y1, hq.y1 - ly); cj.y2 = Math.max(cj.y2, hq.y2 + ly);
+  }
+  // fijo inclinado solo: los dos altos con cota por fuera, el de la izquierda a la izquierda (16-12-2026)
+  const incl = !anexos.length && esInclinado(tipo, m), mi = incl ? 50 : 0;
   const Bt = cj.x2 - cj.x1, At = cj.y2 - cj.y1;
-  const k = Math.min((ancho - 60 - mar) / Bt, 260 / At), w = B * k, h = A * k;
-  const x0 = mar - cj.x1 * k, y0 = mar - cj.y1 * k;
+  const k = Math.min((ancho - 60 - mar - mi) / Bt, 260 / At), w = B * k, h = A * k;
+  const x0 = mar + mi - cj.x1 * k, y0 = mar - cj.y1 * k;
   // barandilla de escalera: una línea más abajo para «alto A · sube D mm» (11-12-2026)
   const sube = !anexos.length && esEscalera(tipo) ? Math.max(0, +m.D || 0) : 0, aEsc = sube > 0 && subeEscalera(tipo, m) > sube;
-  const W = Bt * k + 60 + mar, H = At * k + 45 + mar + (sube > 0 ? 32 : 0), dy = (cj.y2 - A) * k, dx = (cj.x2 - B) * k;
+  const W = Bt * k + 60 + mar + mi, H = At * k + 45 + mar + (sube > 0 ? 32 : 0), dy = (cj.y2 - A) * k, dx = (cj.x2 - B) * k;
   let s = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="font:11px sans-serif">` + enmarcadoSVG(tramosE, x0, y0, k) + tapajuntasSVG(tramos, x0, y0, k, {numeros: true, quitados: m === actual});
+  if (hq) {
+    const P = ([x, y]) => [x0 + x * k, y0 + y * k], [tl, tr, br, bl] = hq.p.map(P), mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    const gris = `fill="#666" font-size="10"`;
+    s += `<polygon points="${[tl, tr, br, bl].map(q => q.map(n => n.toFixed(1)).join(",")).join(" ")}" fill="#e6e6e6" stroke="#6f6f6f" stroke-width="1.6" stroke-dasharray="6 3"/>` +
+         `<text x="${mid(tl, tr)[0]}" y="${mid(tl, tr)[1] - 4}" text-anchor="middle" ${gris}>hueco: arriba ${mm(hq.BA)}${hq.f > 1.05 ? " (torcido exagerado)" : ""}</text>` +
+         `<text x="${mid(bl, br)[0]}" y="${mid(bl, br)[1] + 11}" text-anchor="middle" ${gris}>abajo ${mm(hq.BB)}</text>` +
+         `<text x="${mid(tl, bl)[0] - 3}" y="${mid(tl, bl)[1]}" text-anchor="end" ${gris}>${mm(hq.AI)}</text>` +
+         `<text x="${mid(tr, br)[0] + 3}" y="${mid(tr, br)[1]}" ${gris}>${mm(hq.AD)}</text>`;
+  }
   const varias = c.piezas.length > 1;
   c.piezas.forEach((p, i) => {
-    s += ventanaSVG(p.tipo, p.m, x0 + p.x * k, y0 + p.y * k, k, {col:"#333", fondo:"#eef5fb", hoja:"#555", flecha:"#1f4e79", triangulo:"#999", ins:4, textos:true, vista});
+    s += ventanaSVG(p.tipo, p.m, x0 + p.x * k, y0 + p.y * k, k, {col:"#333", fondo:"#eef5fb", hoja:"#555", flecha:"#1f4e79", triangulo:"#999", ins:4, textos:true, vista, cotasFuera: incl});
     if (varias) s += `<text x="${x0 + (p.x + p.w / 2) * k}" y="${y0 + (p.y + p.h) * k - 6}" text-anchor="middle" fill="#8a4b08" font-size="10">` +
                      `${i + 1} · ${mm(p.w)}×${mm(p.h)}</text>`;
   });
   s += `<line x1="${x0}" y1="${y0 + h + dy + 15}" x2="${x0 + w}" y2="${y0 + h + dy + 15}" stroke="#1f4e79"/>` +
        `<text x="${x0 + w / 2}" y="${y0 + h + dy + 30}" text-anchor="middle" fill="#1f4e79">${mm(B)}</text>` +
+       (incl ? (() => {  // alto de la derecha (A2) a la derecha y el de la izquierda (A) a la izquierda, cada uno a su largo
+         const hr = (+m.A2 || 0) * k, hl = (+m.A || 0) * k, xi = x0 + (cj.x1 * k) - 15;
+         return `<line x1="${x0 + w + dx + 15}" y1="${y0 + h - hr}" x2="${x0 + w + dx + 15}" y2="${y0 + h}" stroke="#1f4e79"/>` +
+                `<text x="${x0 + w + dx + 20}" y="${y0 + h - hr / 2}" fill="#1f4e79">${mm(+m.A2)}</text>` +
+                `<line x1="${xi}" y1="${y0 + h - hl}" x2="${xi}" y2="${y0 + h}" stroke="#1f4e79"/>` +
+                `<text x="${xi - 5}" y="${y0 + h - hl / 2}" text-anchor="end" fill="#1f4e79">${mm(+m.A)}</text>`;
+       })() :
        `<line x1="${x0 + w + dx + 15}" y1="${y0}" x2="${x0 + w + dx + 15}" y2="${y0 + h}" stroke="#1f4e79"/>` +
-       `<text x="${x0 + w + dx + 20}" y="${y0 + h / 2}" fill="#1f4e79">${mm(esEscalera(tipo) && !anexos.length ? (+m.A || 0) + sube : A)}</text>` +
+       `<text x="${x0 + w + dx + 20}" y="${y0 + h / 2}" fill="#1f4e79">${mm(esEscalera(tipo) && !anexos.length ? (+m.A || 0) + sube : A)}</text>`) +
        (sube > 0 ? `<text x="${x0 + w / 2}" y="${y0 + h + dy + 45}" text-anchor="middle" fill="#555">alto ${mm(+m.A || 0)} · sube ${mm(sube)} mm (${mm(gradosEscalera(B, sube))}°)</text>` +
                    `<text x="${x0 + w / 2}" y="${y0 + h + dy + 60}" text-anchor="middle" fill="#555">diagonal <tspan font-weight="700" fill="#1f4e79">${mm(Math.round(Math.hypot(B, sube)))} mm</tspan>${aEsc ? " · subida no a escala" : ""}</text>` : "");
   if (puntos) c.piezas.forEach((p, i) => {
