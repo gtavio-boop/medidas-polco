@@ -238,47 +238,127 @@ function pintar() {
 // Cada móvil tiene su id (se crea una vez). Al abrir la app pide «alta» al buzón: un móvil nuevo queda pendiente con un
 // código de 6 cifras que solo ve Gustavo en «Administrar»; él se lo dice a la persona, o le da permiso desde la lista.
 // Sin buzón (DATOS.buzon vacío) todo va como antes. Sin internet vale lo último que se supo: con permiso, se mide igual.
-const MOVIL_ID = "polco_movil_id", PERMISO = "polco_permiso", AVISADOS = "polco_avisados";
-let pendientes = [], moviles = null, mirando = false;
+// Buzón V4 (17-12-2026, Valentín: «integra las mejoras de seguridad propuestas», paquete Polco_Buzon_V4): la página ya
+// no lleva ninguna clave. Cada móvil crea su identidad (id de 32 letras + secreto, una vez) y el buzón le da una sesión
+// de 24 h cuando Gustavo le ha dado permiso; sin internet vale como mucho HORAS_OFFLINE (48 h) desde la última vez.
+// Mientras «buzon.json» no diga "version": 4, todo sigue como el buzón v3 (clave del móvil, mismo id): así no se rompe
+// nada hasta que Gustavo tenga montado el buzón nuevo.
+const MOVIL_ID = "polco_movil_id", AVISADOS = "polco_avisados";
+const PERMISO_V3 = "polco_permiso", PERMISO_V4 = "polco_v4_permiso", IDENTIDAD_V4 = "polco_v4_identidad";
+let pendientes = [], moviles = null, mirando = false, ultimaMirada = 0;
 const hayBuzon = () => !!(DATOS && DATOS.buzon && DATOS.buzon.direccion);
-function movilId() {
-  let id = localStorage.getItem(MOVIL_ID);
-  if (!id || !/^[\w-]{8,64}$/.test(id)) {
-    id = (crypto.randomUUID ? crypto.randomUUID() : Array.from({length: 32}, () => "0123456789abcdef"[Math.floor(Math.random() * 16)]).join(""))
-           .replace(/-/g, "");
-    localStorage.setItem(MOVIL_ID, id);
+const esV4 = () => hayBuzon() && DATOS.buzon.version === 4;
+const PERMISO = () => esV4() ? PERMISO_V4 : PERMISO_V3;
+function aleatorio(n) {
+  return Array.from(crypto.getRandomValues(new Uint8Array(n)), x => x.toString(16).padStart(2, "0")).join("");
+}
+function identidadV4() {
+  let v = null;
+  try { v = JSON.parse(localStorage.getItem(IDENTIDAD_V4) || "null"); } catch { v = null; }
+  if (!v || !/^[a-f0-9]{32}$/.test(v.id || "") || !/^[a-f0-9]{64}$/.test(v.secreto || "")) {
+    v = {id: aleatorio(16), secreto: aleatorio(32)};
+    localStorage.setItem(IDENTIDAD_V4, JSON.stringify(v));
   }
+  return v;
+}
+function movilIdV3() {
+  let id = localStorage.getItem(MOVIL_ID);
+  if (!id || !/^[\w-]{8,64}$/.test(id)) { id = aleatorio(16); localStorage.setItem(MOVIL_ID, id); }
   return id;
 }
-function permisoGuardado() { try { return JSON.parse(localStorage.getItem(PERMISO)) || {}; } catch { return {}; } }
-const esAdmin = () => hayBuzon() && permisoGuardado().permiso === "si" && !!permisoGuardado().admin;
+const movilId = () => esV4() ? identidadV4().id : movilIdV3();
+function permisoCrudo() { try { return JSON.parse(localStorage.getItem(PERMISO())) || {}; } catch { return {}; } }
+function permisoGuardado() {
+  const v = permisoCrudo();
+  if (!esV4()) return v;
+  if (v.id !== movilId() || v.destino !== DATOS.buzon.direccion) return {};
+  if (v.permiso === "si" && !(Date.now() >= v.desde && Date.now() < v.fin)) return {};  // caducado sin internet (o reloj cambiado)
+  return v;
+}
+// ¿Tenía permiso pero hace demasiado que no se comprueba? (para decirlo bien en la pantalla de espera)
+const permisoCaducado = () => esV4() && permisoCrudo().permiso === "si" && permisoGuardado().permiso !== "si";
+const esAdmin = () => hayBuzon() && (!esV4() || navigator.onLine) && permisoGuardado().permiso === "si" && !!permisoGuardado().admin;
+function guardarPermiso(x) {
+  const antes = permisoGuardado();
+  if (!esV4()) localStorage.setItem(PERMISO_V3, JSON.stringify({permiso: x.permiso, admin: !!x.admin, cuando: new Date().toISOString()}));
+  else {
+    const desde = Date.now();
+    localStorage.setItem(PERMISO_V4, JSON.stringify({id: movilId(), destino: DATOS.buzon.direccion, permiso: x.permiso,
+      admin: !!x.admin, desde, fin: desde + Math.min(48 * 3600000, Number(x.offline) || 0), sesion: x.sesion || null}));
+  }
+  return antes.permiso !== x.permiso || !!antes.admin !== !!x.admin;
+}
+const repintar = () => setTimeout(() => { if (vista.p !== "hueco") pintar(); }, 0);  // nunca a mitad de un trabajo: se perdería lo escrito
 
-async function pedirBuzon(datos, segundos = 25) {  // {ok, ...} del buzón; si no llega, {ok:false, error, red:true}
+async function pedirBuzon(datos, segundos = 25, reintento = false) {  // {ok, ...} del buzón; si no llega, {ok:false, error, red:true}
   if (!navigator.onLine) return {ok: false, red: true, error: "no hay internet"};
-  const corta = new AbortController(); const reloj = setTimeout(() => corta.abort(), segundos * 1000);
-  try {  // sin cabeceras (texto normal), como al enviar: así Google la deja pasar
-    const r = await fetch(DATOS.buzon.direccion, {method: "POST", signal: corta.signal,
-      body: JSON.stringify({...datos, clave: DATOS.buzon.clave, movil: movilId()})});
-    return await r.json();
+  if (!hayBuzon()) return {ok: false, error: "no hay buzón"};
+  if (!esV4()) {  // buzón v3, como hasta ahora
+    const corta = new AbortController(); const reloj = setTimeout(() => corta.abort(), segundos * 1000);
+    try {  // sin cabeceras (texto normal): así Google la deja pasar
+      const r = await fetch(DATOS.buzon.direccion, {method: "POST", signal: corta.signal,
+        body: JSON.stringify({...datos, clave: DATOS.buzon.clave, movil: movilId()})});
+      return await r.json();
+    } catch (e) { return {ok: false, red: true, error: e.name === "AbortError" ? "tarda demasiado" : "sin conexión con el buzón"}; }
+    finally { clearTimeout(reloj); }
+  }
+  let u;
+  try { u = new URL(DATOS.buzon.direccion); } catch { return {ok: false, error: "dirección del buzón no válida"}; }
+  if (u.origin !== "https://script.google.com" || !/^\/macros\/s\/[\w-]+\/exec$/.test(u.pathname))
+    return {ok: false, error: "dirección del buzón no válida"};
+  const equipo = identidadV4();
+  let auth;
+  if (datos.accion === "alta" || datos.accion === "codigo") auth = {secreto: equipo.secreto};
+  else {
+    let p = permisoGuardado();
+    if (!p.sesion || p.sesion.hasta <= Date.now() + 60000) {  // sesión de 24 h a punto de acabar: se renueva sola
+      const x = await pedirBuzon({accion: "alta", nombre: localStorage.getItem(QUIEN)});
+      if (!x.ok) return x;
+      if (x.permiso !== "si") return {ok: false, error: "sin permiso de Gustavo"};
+      p = permisoGuardado();
+    }
+    auth = p.sesion;
+  }
+  const corta = new AbortController(), reloj = setTimeout(() => corta.abort(), segundos * 1000);
+  try {
+    const r = await fetch(u.href, {method: "POST", body: JSON.stringify({...datos, ...auth, movil: equipo.id}),
+      signal: corta.signal, cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer"});
+    const x = await r.json();
+    if (x.error === "Renovar sesión" && !reintento) {  // reloj del móvil adelantado/atrasado: se pide otra y se repite una vez
+      const a = await pedirBuzon({accion: "alta", nombre: localStorage.getItem(QUIEN)});
+      if (a.ok && a.permiso === "si") return pedirBuzon(datos, segundos, true);
+      return a.ok ? {ok: false, error: "sin permiso de Gustavo"} : a;
+    }
+    if (x.denegado || (x.ok && x.permiso && x.permiso !== "si")) {
+      guardarPermiso({permiso: x.permiso || "no"}); moviles = null; repintar();
+    } else if (x.ok && x.permiso === "si" && x.sesion) {
+      if (guardarPermiso(x)) repintar();
+    }
+    return x;
   } catch (e) { return {ok: false, red: true, error: e.name === "AbortError" ? "tarda demasiado" : "sin conexión con el buzón"}; }
   finally { clearTimeout(reloj); }
 }
-function guardarPermiso(x) {
-  const antes = permisoGuardado();
-  localStorage.setItem(PERMISO, JSON.stringify({permiso: x.permiso, admin: !!x.admin, cuando: new Date().toISOString()}));
-  return antes.permiso !== x.permiso || !!antes.admin !== !!x.admin;
+// Cada minuto: si el permiso ha caducado (sin internet demasiado tiempo), a la pantalla de espera. Al buzón solo se le
+// pregunta cada 10 minutos (cada minuto si está esperando permiso), para no gastar la cuota de Google de Gustavo.
+function comprobarPermiso(ya = false) {
+  if (!hayBuzon() || !(localStorage.getItem(QUIEN) || "").trim()) return;
+  if (permisoGuardado().permiso !== "si" && vista.p !== "hueco" && !$("#codigo")) pintar();  // no borrar el código a medio escribir
+  const espera = permisoGuardado().permiso === "si" ? 600000 : 60000;
+  if (navigator.onLine && (ya || Date.now() - ultimaMirada >= espera)) mirarPermiso();
 }
+setInterval(() => { if (typeof DATOS !== "undefined" && DATOS) comprobarPermiso(); }, 60000);
+window.addEventListener("online", () => { if (typeof DATOS !== "undefined" && DATOS) comprobarPermiso(true); });
 
 // Al abrir la app y al volver a ella: ¿tiene permiso? (y, si es Gustavo, ¿hay solicitudes nuevas?)
 async function mirarPermiso() {
   if (!hayBuzon() || mirando || !(localStorage.getItem(QUIEN) || "").trim()) return;
-  mirando = true;
+  mirando = true; ultimaMirada = Date.now();
   try {
     const x = await pedirBuzon({accion: "alta", nombre: localStorage.getItem(QUIEN)});
-    if (x.ok) { if (guardarPermiso(x) && vista.p !== "hueco") pintar(); }
+    if (x.ok) { if (!esV4() && guardarPermiso(x) && vista.p !== "hueco") pintar(); }
     else if (!x.red) console.warn("buzón:", x.error);
     ultimoError = x.ok ? "" : x.error || "";
-    if (permisoGuardado().permiso !== "si" && vista.p !== "hueco") pintar();
+    if (permisoGuardado().permiso !== "si" && vista.p !== "hueco" && !$("#codigo")) pintar();
     if (esAdmin()) { await mirarSolicitudes(true); mirarEquipo(); }
   } finally { mirando = false; }
 }
@@ -314,13 +394,15 @@ function pintarSinPermiso() {
   const p = permisoGuardado().permiso, quien = localStorage.getItem(QUIEN) || "";
   $("#titulo").textContent = "POLCO";
   $("#b-volver").hidden = true; $("#b-admin").hidden = true;
-  const titulo = p === "no" ? "⛔ Gustavo te ha quitado el permiso" : "⏳ Pendiente de permiso de Gustavo";
+  const caducado = permisoCaducado();
+  const titulo = p === "no" ? "⛔ Gustavo te ha quitado el permiso" : caducado ? "📶 Conéctate a internet" : "⏳ Pendiente de permiso de Gustavo";
   const texto = p === "no" ? "Este móvil ya no puede usar la app. Si crees que es un error, habla con Gustavo."
+    : caducado ? "Hace demasiado tiempo que este móvil no se conecta a internet. En cuanto tenga conexión podrás seguir; las obras siguen guardadas."
     : p === "pendiente" ? "Gustavo tiene que darte permiso para usar la app. Pídele el código que le sale y escríbelo aquí, o espera a que te dé permiso él."
     : "La primera vez hace falta internet para pedir permiso a Gustavo." + (ultimoError ? ` (${esc(ultimoError)})` : "");
   $("#pantalla").innerHTML =
     `<div class="tarjeta"><h3 style="margin:0 0 6px">${titulo}</h3>
-       <p class="gris" style="margin:0 0 6px">Móvil de <b>${esc(quien)}</b></p><p style="margin:0">${texto}</p>
+       <p class="gris" style="margin:0 0 6px">Móvil de <b>${esc(quien)}</b>${esV4() ? `<br>ID de este móvil: <code style="word-break:break-all">${esc(movilId())}</code>` : ""}</p><p style="margin:0">${texto}</p>
        ${obras.length ? `<p class="gris">Las ${obras.length} obra${obras.length === 1 ? "" : "s"} guardada${obras.length === 1 ? "" : "s"} en este móvil no se borran.</p>` : ""}
        ${formCodigo()}</div>`;
   $("#abajo").innerHTML = `<button class="boton claro" id="b-remirar">🔄 Volver a mirar</button>`;
@@ -354,7 +436,7 @@ function enlazarCodigo() {
 // «Tengo un código» con permiso ya dado (así Gustavo pone el código de administrador en su móvil)
 function pintarCodigo() {
   $("#titulo").textContent = "Código";
-  $("#pantalla").innerHTML = `<div class="tarjeta"><p style="margin:0">Escribe el código que te ha dado Gustavo (o, si eres Gustavo, el de administrador que sale en script.google.com).</p>${formCodigo()}</div>`;
+  $("#pantalla").innerHTML = `<div class="tarjeta"><p style="margin:0">Escribe el código que te ha dado Gustavo${esV4() ? "" : " (o, si eres Gustavo, el de administrador que sale en script.google.com)"}.</p>${formCodigo()}</div>`;
   $("#abajo").innerHTML = "";
   enlazarCodigo();
   setTimeout(() => $("#codigo")?.focus(), 50);
@@ -573,12 +655,24 @@ function pintarAdmin() {
     .map(m => `<div class="movil-fila"><b>${esc(m.nombre || "Sin nombre")}</b>${m.admin ? " · administrador" : ""}${m.id === yo ? " (este móvil)" : ""}<br>
         <span class="estado-${esc(m.permiso)}">${est[m.permiso] || esc(m.permiso)}</span>
         <span class="gris">${m.desde ? " · desde " + esc(fecha(m.desde)) : ""}${m.visto ? " · última vez " + esc(fecha(m.visto)) : ""}</span>
-        ${m.permiso === "pendiente" ? `<div class="gris" style="margin-top:6px">Dile este código:</div><div class="codigo">${esc(m.codigo || "—")}</div>
+        ${m.permiso === "pendiente" ? `<div class="gris" style="margin-top:6px">${esV4() ? `ID ${esc(m.id)} · código válido 10 minutos:` : "Dile este código:"}</div><div class="codigo">${esc(m.codigo || "—")}</div>
            <div class="fila"><button class="boton verde" data-dar="${esc(m.id)}">✔ Dar permiso</button><button class="boton rojo" data-negar="${esc(m.id)}">✕ No</button></div>`
         : m.id === yo ? "" : m.permiso === "si" ? `<button class="boton rojo" data-negar="${esc(m.id)}">Quitar permiso</button>`
         : `<button class="boton claro" data-dar="${esc(m.id)}">Volver a dar permiso</button>`}</div>`).join("");
   $("#pantalla").innerHTML = `<div class="tarjeta"><b>Quién puede usar la app</b>${lista}</div>` + tarjetaInstalar();
   $("#abajo").innerHTML = `<button class="boton claro" id="b-refrescar">🔄 Actualizar la lista</button>`;
+  if (esV4()) {  // registro de altas, permisos y envíos (solo el buzón V4 lo tiene)
+  const logBtn=document.createElement("button");
+  logBtn.textContent="📋 Actividad reciente";logBtn.className="boton claro";
+  logBtn.onclick=async()=>{
+    const r=await pedirBuzon({accion:"admin_registro"});
+    if(!r.ok)return alert(r.error);
+    const pre=document.createElement("pre");pre.style.whiteSpace="pre-wrap";
+    pre.textContent=r.eventos.map(e=>new Date(e.fecha).toLocaleString()+" · "+e.tipo+" · "+(((moviles||[]).find(m=>m.id===e.id)||{}).nombre||String(e.id||"").slice(-8))).join("\n")||"Sin eventos";
+    logBtn.replaceWith(pre);
+  };
+  $("#pantalla").appendChild(logBtn);
+  }
   const cambiar = async (otro, permiso, boton) => {
     const m = moviles.find(x => x.id === otro);
     if (permiso === "no" && !confirm(`¿Quitar el permiso a ${m?.nombre || "este móvil"}?`)) return;
@@ -1126,19 +1220,13 @@ function pintarHueco() {
 }
 
 async function mandarAlBuzon(bz, nombre, texto) {  // true si ha llegado; si no, el porqué
-  if (!navigator.onLine) return "no hay internet";
-  const corta = new AbortController(); const reloj = setTimeout(() => corta.abort(), 90000);
-  try {  // sin cabeceras (texto normal): así Google la deja pasar desde el navegador
-    const r = await fetch(bz.direccion, {method: "POST", body: JSON.stringify({accion: "enviar", clave: bz.clave, movil: movilId(), nombre, contenido: texto}),
-                                         signal: corta.signal});
-    const x = await r.json();
-    if (!x.ok && /permiso/i.test(x.error || "")) setTimeout(mirarPermiso, 0);  // le han quitado el permiso: a la pantalla de espera
-    return x.ok ? true : "el buzón dice: " + (x.error || "error");
-  } catch (e) { return e.name === "AbortError" ? "tarda demasiado" : "sin conexión con el buzón"; }
-  finally { clearTimeout(reloj); }
+  const r = await pedirBuzon({accion: "enviar", nombre, contenido: texto}, 90);
+  if (r.ok) return true;
+  if (!r.red && /permiso/i.test(r.error || "")) setTimeout(mirarPermiso, 0);  // le han quitado el permiso: a la pantalla de espera
+  return r.red ? r.error : "el buzón dice: " + (r.error || "error");
 }
-
 async function enviar(o) {
+  if (hayBuzon() && permisoGuardado().permiso !== "si") return pintar();  // sin permiso no se envía (tampoco por el menú de compartir)
   if (!o.cliente.nombre && !confirm("La obra no tiene nombre de cliente. ¿Enviarla igualmente?")) return;
   if (!o.huecos.length && !confirm("La obra no tiene ningún trabajo. ¿Enviarla igualmente?")) return;
   const ahora = new Date();
@@ -1169,6 +1257,7 @@ async function enviar(o) {
       alert("✔ Obra enviada.\n\nLlegará sola al programa del ordenador en cuanto esté abierto (como mucho, un par de minutos).");
       return;
     }
+    if (hayBuzon() && permisoGuardado().permiso !== "si") return pintar();  // sin permiso no se envía (tampoco por el menú de compartir)
     if (!confirm("No se ha podido enviar por internet (" + r + ").\n\n¿Guardarla a mano con el menú de compartir, como antes?")) return;
   }
   const archivo = new File([texto], nombre, {type: "application/json"});
@@ -1190,7 +1279,7 @@ async function enviar(o) {
 $("#visor").onclick = () => $("#visor").hidden = true;
 $("#b-volver").onclick = () => vista.p === "hueco" ? ir("obra", {id: vista.id}) : vista.p === "ajena" ? ir("persona", {k: vista.k}) : ir("lista");
 $("#b-admin").onclick = () => { ir("admin"); mirarSolicitudes(false).then(() => { if (vista.p === "admin") pintar(); }); };
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") mirarPermiso(); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") comprobarPermiso(true); });
 
 (async function inicio() {
   cargar();
