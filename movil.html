@@ -983,12 +983,13 @@ function pintarHueco() {
       CATEGORIAS.filter(c => DATOS.tipos.some(x => c[2].includes(x.clase))).map(c =>
         `<button type="button" data-cat="${c[0]}" class="${c === cat ? "activa" : ""}">${esc(c[1])}</button>`).join("") + `</div></div>` +
       (clave === "herrajes" ? "" : `<div class="tarjeta dibujo" id="dib"${verDibujo() ? "" : " hidden"}></div>`);
-    // 1 · ventana o puerta
+    // 1 · ventana o puerta. Tipo de marco y tipo de hoja antes de la apertura / «Abre hacia», como en el ordenador
+    // (18-12-2026, Valentín: «no se si quizas es mejor ponerlo el tipo de marco y el tipo de hoja encima de abre hacia»)
     html += `<div class="tarjeta">${cab(titulo)}` +
       (series.length > 1 || clave !== "herrajes" ? `<label>Serie</label><select data-k="serie"${SERIES_PREFERIDAS.includes(t.serie) ? ` style="color:${COLOR_GUSTAVO}"` : ""}>${opcionesSeries(series, t.serie)}</select>` : "") +
       (tipos.length > 1 ? `<label>Tipo</label><select data-k="tipo">${opc(tipos.map(x => [x.codigo, `${x.descripcion} (${x.codigo})`]), h.tipo)}</select>` : "") +
       `<div class="gris" style="margin-top:6px">${esc(t.titulo)}</div>` +
-      camposSentido(t, h, "") + camposMarco(t, h) + camposHoja(t, h) + camposMedidas(t, h.medidas, "", h.forma || "") +
+      camposMarco(t, h) + camposHoja(t, h) + camposSentido(t, h, "") + camposMedidas(t, h.medidas, "", h.forma || "") +
       `<div class="fila"><div><label>Cantidad</label><input class="num" type="number" min="1" inputmode="numeric" data-k="cantidad" value="${h.cantidad || 1}"></div>` +
       `<div><label>Dónde va</label><input data-k="ubicacion" value="${esc(h.ubicacion)}" placeholder="Cocina, salón…"></div></div></div>`;
     // 2 · color y cristal
