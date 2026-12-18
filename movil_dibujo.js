@@ -480,19 +480,43 @@ function marcoTJ(tipo, m) {
   if (sd.includes(cod)) return {codigo: cod, w: 30, dato: false};
   return null;
 }
+// En un conjunto va solo por los bordes de fuera, y cada trozo de borde con el ancho del marco de la pieza que da a él
+// (18-12-2026, revisión que trajo Valentín, «Fallos encontrados»: en dos ventanas pegadas desaparecía arriba y abajo,
+// porque se miraba el centro del tramo y caía justo en la junta; y con marcos distintos se usaba el mayor para todo).
+// Cada trozo es un trapecio; en las esquinas el corte va de la esquina de dentro a la de fuera (con anchos distintos,
+// no es a 45°). Entre dos piezas pegadas no hay tapajuntas del marco.
 function tramosMarcoTJ(c) {
   const con = c.piezas.map(p => ({p, t: marcoTJ(p.tipo, p.m)})).filter(x => x.t);
   if (!con.length) return {tramos: [], info: null};
-  const w = Math.max(...con.map(x => x.t.w)), e = 1e-6;
-  const sirve = s => con.some(({p}) => {
-    if (s.lado === "abajo" && ["puerta", "vaivén"].includes(p.tipo?.clase)) return false;  // puertas: sin el de abajo
-    const mid = (s.a + s.b) / 2;
-    if (horizTJ(s.lado)) return Math.abs((s.lado === "arriba" ? p.y : p.y + p.h) - s.c) < e && mid > p.x && mid < p.x + p.w;
-    return Math.abs((s.lado === "izquierda" ? p.x : p.x + p.w) - s.c) < e && mid > p.y && mid < p.y + p.h;
+  const e = 1e-6, segs = contornoTJ(c.piezas), trozos = [];
+  for (const s of segs) {
+    const hz = horizTJ(s.lado);
+    for (const p of c.piezas) {
+      const borde = s.lado === "arriba" ? p.y : s.lado === "abajo" ? p.y + p.h : s.lado === "izquierda" ? p.x : p.x + p.w;
+      const [p0, p1] = hz ? [p.x, p.x + p.w] : [p.y, p.y + p.h], a = Math.max(s.a, p0), b = Math.min(s.b, p1);
+      if (Math.abs(borde - s.c) > e || b - a <= e) continue;
+      const t = marcoTJ(p.tipo, p.m), sinAbajo = s.lado === "abajo" && ["puerta", "vaivén"].includes(p.tipo?.clase);
+      trozos.push({lado: s.lado, c: s.c, a, b, w: t && !sinAbajo ? t.w : 0, t});
+    }
+  }
+  // ancho del trozo que llega a un punto del borde por el otro lado (esquina), 0 si no lleva
+  const vecino = (tz, v) => {
+    const hz = horizTJ(tz.lado), pt = hz ? [v, tz.c] : [tz.c, v];
+    const [linea, a_lo_largo] = hz ? [pt[0], pt[1]] : [pt[1], pt[0]];  // el de la esquina va en perpendicular
+    return trozos.find(o => horizTJ(o.lado) !== hz && o.w > 0 && Math.abs(o.c - linea) < e && [o.a, o.b].some(u => Math.abs(u - a_lo_largo) < e));
+  };
+  const tramos = trozos.map((tz, n) => {
+    const hz = horizTJ(tz.lado), [nx, ny] = DIR_TJ[tz.lado], d = hz ? [1, 0] : [0, 1];
+    const P0 = hz ? [tz.a, tz.c] : [tz.c, tz.a], P1 = hz ? [tz.b, tz.c] : [tz.c, tz.b];
+    // lo que se alarga (o se acorta) en cada punta para llegar al borde de fuera del de la esquina
+    const ext = v => { const o = tz.w > 0 && vecino(tz, v); if (!o) return 0; const [mx, my] = DIR_TJ[o.lado]; return (mx * d[0] + my * d[1]) * o.w; };
+    const e0 = ext(tz.a), e1 = ext(tz.b), w = tz.w;
+    const q = [P0, P1, [P1[0] + nx * w + d[0] * e1, P1[1] + ny * w + d[1] * e1], [P0[0] + nx * w + d[0] * e0, P0[1] + ny * w + d[1] * e0]];
+    return {n: n + 1, lado: tz.lado, q, activo: w > 0, w, largo: tz.b - tz.a};
   });
-  const quitados = contornoTJ(c.piezas).filter(s => !sirve(s)).map(s => s.n);
-  return {tramos: tramosTJ(c.piezas, {w, lados: LADOS_TJ.map(([k]) => k), quitados}),
-          info: {codigos: unicos(con.map(x => x.t.codigo)), dato: con.every(x => x.t.dato)}};
+  const anchos = unicos(tramos.filter(t => t.activo).map(t => t.w));
+  return {tramos, info: {codigos: unicos(con.map(x => x.t.codigo)), dato: con.every(x => x.t.dato),
+                         distintos: anchos.length > 1 ? con.filter((x, k, l) => l.findIndex(y => y.t.codigo === x.t.codigo) === k).map(x => `${x.t.codigo} ${mm(x.t.w)}`) : null}};
 }
 function marcoTJSVG(mt, x0, y0, k, fino) {
   const pts = q => q.map(([x, y]) => `${x0 + x * k},${y0 + y * k}`).join(" ");
@@ -523,7 +547,7 @@ function dibujo(tipo, m, ancho = 340, anexos = [], puntos = false, vista = "") {
   const x0 = mar + mi - cj.x1 * k, y0 = mar - cj.y1 * k;
   // barandilla de escalera: una línea más abajo para «alto A · sube D mm» (11-12-2026)
   const sube = !anexos.length && esEscalera(tipo) ? Math.max(0, +m.D || 0) : 0, aEsc = sube > 0 && subeEscalera(tipo, m) > sube;
-  const lmt = mt.info && mtAct.length ? 16 : 0;  // línea de «por fuera» del tapajuntas del marco
+  const lmt = mt.info && mtAct.length ? (mt.info.distintos && mt.info.dato ? 30 : 16) : 0;  // «por fuera» del tapajuntas del marco (y la nota)
   const W = Bt * k + 60 + mar + mi, H = At * k + 45 + mar + (sube > 0 ? 32 : 0) + lmt, dy = (cj.y2 - A) * k, dx = (cj.x2 - B) * k;
   let s = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="font:11px sans-serif">` + enmarcadoSVG(tramosE, x0, y0, k) + marcoTJSVG(mt, x0, y0, k) + tapajuntasSVG(tramos, x0, y0, k, {numeros: true, quitados: m === actual});
   if (hq) {
@@ -557,7 +581,9 @@ function dibujo(tipo, m, ancho = 340, anexos = [], puntos = false, vista = "") {
   if (lmt) {  // medida por fuera con el tapajuntas del marco (18-12-2026)
     const cm = cajaTJ(c, mtAct), yy = y0 + h + dy + 45 + (sube > 0 ? 32 : 0);
     s += `<text x="${x0 + w / 2}" y="${yy}" text-anchor="middle" fill="#4f6070"><title>Tapajuntas del marco ${mt.info.codigos.join(", ")}</title>` + (mt.info.dato
-      ? `por fuera: <tspan font-weight="700">${mm(cm.x2 - cm.x1)} × ${mm(cm.y2 - cm.y1)}</tspan>`
+      ? `por fuera: <tspan font-weight="700">${mm(cm.x2 - cm.x1)} × ${mm(cm.y2 - cm.y1)}</tspan>` +
+        (mt.info.distintos ? `</text><text x="${x0 + w / 2}" y="${yy + 14}" text-anchor="middle" fill="#4f6070" font-size="10">` +
+                             `distinto ancho: ${mt.info.distintos.join(" mm, ")} mm (cota con el mayor)` : "")
       : `tapajuntas: medida por confirmar`) + `</text>`;
   }
   if (puntos) c.piezas.forEach((p, i) => {
