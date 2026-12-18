@@ -846,7 +846,7 @@ const opc = (lista, elegido) => lista.map(([v, n]) => `<option value="${esc(v)}"
 const nuevoEnmarcado = () => ({perfil: ((DATOS.perfiles_union || []).find(x => x.codigo === "P4020") || (DATOS.perfiles_union || [])[0] || {}).codigo || "",
                                vista: "", lados: LADOS.map(([k]) => k)});
 function completarHueco(h) {  // huecos guardados antes de esto: con los valores de siempre del ordenador
-  const d = {apertura: "practicable", bisagras: "izq", manecilla: "der", abre: "dentro", cristal: null, junquillo: "", cojinete: "", reticula: null,
+  const d = {apertura: "practicable", bisagras: "izq", manecilla: "der", abre: "dentro", cristal: null, junquillo: "", marco: "", cojinete: "", reticula: null,
              herrajes_auto: true, colocacion: 0, accesorios: [], tapajuntas: null, enmarcado: null, anexos: []};
   for (const k in d) if (h[k] === undefined) h[k] = JSON.parse(JSON.stringify(d[k]));
   return h;
@@ -854,6 +854,7 @@ function completarHueco(h) {  // huecos guardados antes de esto: con los valores
 function extrasHueco(h) {  // lo que se ve en la lista de huecos
   const x = [];
   if (h.cristal) x.push(h.cristal.composicion || h.cristal.codigo);
+  if (h.marco) x.push(`marco ${h.marco}`);
   if (h.cristal && h.reticula?.ancho) x.push(`retícula ${h.reticula.ancho} mm`);
   if (h.anexos?.length) x.push(`+${h.anexos.length} pieza${h.anexos.length === 1 ? "" : "s"} pegada${h.anexos.length === 1 ? "" : "s"}`);
   if (h.tapajuntas) x.push("tapajuntas");
@@ -863,6 +864,15 @@ function extrasHueco(h) {  // lo que se ve en la lista de huecos
   return x.join(" · ");
 }
 
+// Marco elegido a mano, como en el ordenador (Valentín, 18-12-2026: «Incorporar la selección de marcos AL7 y AL16 en la
+// aplicación móvil, comprobando que se conserve al enviar las mediciones a Windows»). Vacío = el del libro.
+function camposMarco(t, h) {
+  const ms = (t && t.marcos) || [];
+  if (!ms.some(x => x.codigo === h.marco)) h.marco = "";
+  if (ms.length < 2) return "";
+  const libro = (ms.find(x => x.texto.includes("(el del libro)")) || ms[0]).codigo;
+  return `<label>Marco</label><select data-k="marco">${opc(ms.map(x => [x.codigo, x.texto]), h.marco || libro)}</select>`;
+}
 // Sentido de apertura: los mismos desplegables que el ordenador. pre = prefijo del campo (pieza pegada: "a3.")
 function camposSentido(t, x, pre) {
   let s = "";
@@ -967,7 +977,7 @@ function pintarHueco() {
       (series.length > 1 || clave !== "herrajes" ? `<label>Serie</label><select data-k="serie"${SERIES_PREFERIDAS.includes(t.serie) ? ` style="color:${COLOR_GUSTAVO}"` : ""}>${opcionesSeries(series, t.serie)}</select>` : "") +
       (tipos.length > 1 ? `<label>Tipo</label><select data-k="tipo">${opc(tipos.map(x => [x.codigo, `${x.descripcion} (${x.codigo})`]), h.tipo)}</select>` : "") +
       `<div class="gris" style="margin-top:6px">${esc(t.titulo)}</div>` +
-      camposSentido(t, h, "") + camposMedidas(t, h.medidas, "", h.forma || "") +
+      camposSentido(t, h, "") + camposMarco(t, h) + camposMedidas(t, h.medidas, "", h.forma || "") +
       `<div class="fila"><div><label>Cantidad</label><input class="num" type="number" min="1" inputmode="numeric" data-k="cantidad" value="${h.cantidad || 1}"></div>` +
       `<div><label>Dónde va</label><input data-k="ubicacion" value="${esc(h.ubicacion)}" placeholder="Cocina, salón…"></div></div></div>`;
     // 2 · color y cristal
@@ -1115,6 +1125,10 @@ function pintarHueco() {
     if (k === "cantidad") { h.cantidad = Math.max(1, Math.round(+v || 1)); return false; }
     if (k === "colocacion") { h.colocacion = Math.max(0, +String(v).replace(",", ".") || 0); return false; }
     if (["ubicacion", "notas"].includes(k)) { h[k] = v; return false; }
+    if (k === "marco") {
+      const ms = tipoDe(h.tipo)?.marcos || [], libro = ms.find(x => x.texto.includes("(el del libro)"))?.codigo;
+      h.marco = v === libro ? "" : v; return false;
+    }
     if (["color", "cojinete", "junquillo", "apertura", "bisagras", "manecilla", "abre", "herrajes_auto"].includes(k)) { h[k] = v; return false; }
     if (k.startsWith("cri-")) { h.cristal = leerCristal(h.cristal, k, v); if (!h.cristal) h.reticula = null; return true; }
     if (k === "ret.ancho") { h.reticula = v ? {...(h.reticula || {color: "", horizontales: 0, verticales: 0}), ancho: +v} : null; return true; }
