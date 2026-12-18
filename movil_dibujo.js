@@ -31,7 +31,7 @@ function travesanosSVG(m, x0, yb, w, yTopIn, d, k, o) {
 }
 // Una ventana o puerta dibujada en (x0, y0) a escala k (px por mm). o: {col, fondo, hoja, flecha, ins}
 // Ventanillos AL-7 de apertura superior (17-12-2026, Valentín: «En la AL-7 falta el ventanillo apertura superior con
-// junquillo (hoja 0721) y sin junquillo (hoja 0723)»): bisagras arriba. Igual que calculo.apertura_superior.
+// junquillo (hoja 0721) y sin junquillo (hoja 0723)»): bisagras abajo y cierre arriba (18-12-2026). Igual que calculo.apertura_superior.
 const aperturaSuperior = t => !!t && /-V1(P|OS)$/.test(t.codigo || "");
 function ventanaSVG(tipo, m, x0, y0, k, o) {
   if (esInclinado(tipo, m)) {  // fijo con la parte de arriba inclinada (16-12-2026)
@@ -227,18 +227,19 @@ function ventanaSVG(tipo, m, x0, y0, k, o) {
       const yc = yi + hh / 2, dir = i % 2 ? -1 : 1, xc = x + hw / 2, l = Math.min(o.textos ? 14 : 10, hw / 4);
       s += `<line x1="${xc - l * dir}" y1="${yc}" x2="${xc + l * dir}" y2="${yc}" stroke="${o.flecha}" stroke-width="2"/>` +
            `<path d="M${xc + l * dir} ${yc} l${-l / 2 * dir} -${l / 3} v${2 * l / 3}z" fill="${o.flecha}"/>`;
-    } else if (aperturaSuperior(tipo)) {  // ventanillo de apertura superior (17-12-2026): bisagras arriba, triángulo
-      // con los picos en las esquinas de arriba y la punta abajo, en el cierre
-      const yb = yi + hh - d, xa = x + d, xb = x + hw - d;
-      s += `<polyline points="${xa},${yi + d} ${x + hw / 2},${yb} ${xb},${yi + d}" fill="none" stroke="${o.triangulo}" stroke-dasharray="4 3"/>`;
+    } else if (aperturaSuperior(tipo)) {  // ventanillo de apertura superior: bisagras ABAJO y cierre arriba, la hoja se
+      // abre por arriba hacia dentro y un compás a un lado la sujeta (Valentín, 18-12-2026: «si es de apertura superior, entiendo que las bisagras iran por debajo […] lleva un herraje por un lado para que la ventana no cuelgue hasta abajo […] y el cierre que lleva como el de la foto»).
+      // Triángulo con los picos en las esquinas de abajo (bisagras) y la punta arriba, en el cierre. Antes (17-12) al revés.
+      const yb = yi + hh - d, yt = yi + d, xa = x + d, xb = x + hw - d;
+      s += `<polyline points="${xa},${yb} ${x + hw / 2},${yt} ${xb},${yb}" fill="none" stroke="${o.triangulo}" stroke-dasharray="4 3"/>`;
       const abreFuera = m.abre === "fuera";
       if (!o.vista || (o.vista === "fuera") === abreFuera) {
         const e = o.textos ? 1 : 0.6, bh = 5 * e, bw = Math.min(16 * e, (hw - 2 * d) / 5);
         for (const xc of [xa + Math.max(bw, 180 * k), xb - Math.max(bw, 180 * k)])
-          s += `<rect x="${xc - bw / 2}" y="${yi + d - bh / 2}" width="${bw}" height="${bh}" rx="${1.2 * e}" fill="${o.col}" fill-opacity=".85"/>`;
+          s += `<rect x="${xc - bw / 2}" y="${yb - bh / 2}" width="${bw}" height="${bh}" rx="${1.2 * e}" fill="${o.col}" fill-opacity=".85"/>`;
       }
-      if (o.vista !== "fuera") {  // cierre abajo, en el centro
-        const e = o.textos ? 1 : 0.6, xm = x + hw / 2, ym = yb - 6 * e;
+      if (o.vista !== "fuera") {  // cierre arriba, en el centro (como el de la foto de Valentín)
+        const e = o.textos ? 1 : 0.6, xm = x + hw / 2, ym = yt + 6 * e;
         s += `<rect x="${xm - 9 * e}" y="${ym - 2.5 * e}" width="${18 * e}" height="${5 * e}" rx="${2 * e}" fill="${o.col}"/>`;
       }
     } else {  // abatible: la punta del triángulo en el lado de la manecilla y los otros dos picos en las esquinas
@@ -285,7 +286,7 @@ function ventanaSVG(tipo, m, x0, y0, k, o) {
     const fuera = /-TL1$/.test(tipo.codigo) || (tipo.apertura ? m.apertura === "exterior" : m.abre === "fuera");
     const txt = tipo.clase === "vaivén" ? "abre a los dos lados"
       : (m.apertura === "oscilo" && tipo.apertura ? "oscilobatiente, " : "") + "abre hacia " + (fuera ? "fuera" : "dentro");
-    const fs = Math.max(8, Math.min(12, (w - 2 * d) / (txt.length * 0.56))), ty = aperturaSuperior(tipo) ? yi + hh * 0.4 : yi + hh - d - Math.max(6, 0.5 * fs);  // ventanillo: abajo va el cierre
+    const fs = Math.max(8, Math.min(12, (w - 2 * d) / (txt.length * 0.56))), ty = aperturaSuperior(tipo) ? yi + hh * 0.62 : yi + hh - d - Math.max(6, 0.5 * fs);  // ventanillo: arriba va el cierre y abajo las bisagras
     s += `<text x="${x0 + w / 2}" y="${ty}" text-anchor="middle" font-size="${fs}" font-weight="600" fill="${fuera ? "#b5651d" : "#1f4e79"}"` +
          ` stroke="#fff" stroke-width="3" paint-order="stroke">${txt}</text>`;
   }

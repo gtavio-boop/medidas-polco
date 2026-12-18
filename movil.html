@@ -833,7 +833,7 @@ function pintarObra() {
 // mismo que en la aplicación polco de windows» → «botones y todo lo de cada ventana»), sin precios: los pone el
 // ordenador al recoger la obra. Pasos como en el ordenador: 1 ventana o puerta, 2 color y cristal, 3 lo que se añade
 // (pieza pegada, tapajuntas, enmarcado), 4 herrajes y colocación.
-const conBisagras = t => !!t && ["ventana", "puerta", "vaivén"].includes(t.clase) && t.hojas === 1 && !/-V1(P|OS)$/.test(t.codigo || "");  // ventanillo de apertura superior: bisagras arriba (17-12-2026)
+const conBisagras = t => !!t && ["ventana", "puerta", "vaivén"].includes(t.clase) && t.hojas === 1 && !/-V1(P|OS)$/.test(t.codigo || "");  // ventanillo de apertura superior: bisagras abajo (18-12-2026)
 const conManecilla = t => !!t && ["ventana", "puerta", "vaivén"].includes(t.clase) && t.hojas >= 2;
 const conAbre = t => !!t && (t.clase === "puerta" || (t.clase === "ventana" && !t.apertura));
 const LADOS = [["arriba", "Arriba"], ["abajo", "Abajo"], ["izquierda", "Izquierda"], ["derecha", "Derecha"]];
