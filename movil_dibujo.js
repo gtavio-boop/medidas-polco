@@ -547,7 +547,22 @@ function dibujo(tipo, m, ancho = 340, anexos = [], puntos = false, vista = "") {
   const x0 = mar + mi - cj.x1 * k, y0 = mar - cj.y1 * k;
   // barandilla de escalera: una línea más abajo para «alto A · sube D mm» (11-12-2026)
   const sube = !anexos.length && esEscalera(tipo) ? Math.max(0, +m.D || 0) : 0, aEsc = sube > 0 && subeEscalera(tipo, m) > sube;
-  const lmt = mt.info && mtAct.length ? (mt.info.distintos && mt.info.dato ? 30 : 16) : 0;  // «por fuera» del tapajuntas del marco (y la nota)
+  // Cotas por fuera con el tapajuntas (18-12-2026, Valentín: «quiero que en la vista que sale el tapajuntas salgan las
+  // medidas exteriores con tapajuntas incluido»): en la vista donde se ve el tapajuntas (del marco o puesto aparte) las
+  // líneas de cota van de borde a borde por fuera y debajo pone «hueco: B × A». El tapajuntas aparte sale por fuera su
+  // ancho menos lo que monta sobre el perfil (10 mm; grapa mínima 4, como calculo.solape_tj). Sin medida conocida, las
+  // cotas siguen con el hueco y «tapajuntas: medida por confirmar».
+  const tjAct = tramos.filter(t => t.activo), pTJ = tjAct.length ? (DATOS?.tapajuntas || []).find(x => x.codigo === m.tapajuntas.perfil) : null;
+  const solTJ = pTJ && pTJ.grapa ? ({standard: 10, minima: 4}[m.tapajuntas.grapa || pTJ.grapa] ?? 10) : 10;
+  const tjFuera = pTJ && pTJ.ancho > solTJ ? tramosTJ(c.piezas, {...ladosTJ(m), w: pTJ.ancho - solTJ}).filter(t => t.activo) : [];
+  const sinDato = (mtAct.length && mt.info && !mt.info.dato) || (tjAct.length && !tjFuera.length);
+  const conFuera = (mt.info?.dato ? mtAct : []).concat(tjFuera);
+  const ex = conFuera.length && !incl && !esEscalera(tipo) ? cajaTJ(c, conFuera) : null;
+  const notas = [];
+  if (ex) notas.push(`<tspan>hueco: <tspan font-weight="700">${mm(B)} × ${mm(A)}</tspan></tspan>`);
+  if (ex && mt.info?.distintos && mtAct.length) notas.push(`<tspan font-size="10">distinto ancho: ${mt.info.distintos.join(" mm, ")} mm (cota con el mayor)</tspan>`);
+  if (sinDato) notas.push(`tapajuntas: medida por confirmar`);
+  const lmt = notas.length ? 16 + 14 * (notas.length - 1) : 0;
   const W = Bt * k + 60 + mar + mi, H = At * k + 45 + mar + (sube > 0 ? 32 : 0) + lmt, dy = (cj.y2 - A) * k, dx = (cj.x2 - B) * k;
   let s = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="font:11px sans-serif">` + enmarcadoSVG(tramosE, x0, y0, k) + marcoTJSVG(mt, x0, y0, k) + tapajuntasSVG(tramos, x0, y0, k, {numeros: true, quitados: m === actual});
   if (hq) {
@@ -565,8 +580,9 @@ function dibujo(tipo, m, ancho = 340, anexos = [], puntos = false, vista = "") {
     if (varias) s += `<text x="${x0 + (p.x + p.w / 2) * k}" y="${y0 + (p.y + p.h) * k - 6}" text-anchor="middle" fill="#8a4b08" font-size="10">` +
                      `${i + 1} · ${mm(p.w)}×${mm(p.h)}</text>`;
   });
-  s += `<line x1="${x0}" y1="${y0 + h + dy + 15}" x2="${x0 + w}" y2="${y0 + h + dy + 15}" stroke="#1f4e79"/>` +
-       `<text x="${x0 + w / 2}" y="${y0 + h + dy + 30}" text-anchor="middle" fill="#1f4e79">${mm(B)}</text>` +
+  const [cx1, cx2] = ex ? [x0 + ex.x1 * k, x0 + ex.x2 * k] : [x0, x0 + w], [cy1, cy2] = ex ? [y0 + ex.y1 * k, y0 + ex.y2 * k] : [y0, y0 + h];
+  s += `<line x1="${cx1}" y1="${y0 + h + dy + 15}" x2="${cx2}" y2="${y0 + h + dy + 15}" stroke="#1f4e79"/>` +
+       `<text x="${(cx1 + cx2) / 2}" y="${y0 + h + dy + 30}" text-anchor="middle" fill="#1f4e79">${mm(ex ? ex.x2 - ex.x1 : B)}</text>` +
        (incl ? (() => {  // alto de la derecha (A2) a la derecha y el de la izquierda (A) a la izquierda, cada uno a su largo
          const hr = (+m.A2 || 0) * k, hl = (+m.A || 0) * k, xi = x0 + (cj.x1 * k) - 15;
          return `<line x1="${x0 + w + dx + 15}" y1="${y0 + h - hr}" x2="${x0 + w + dx + 15}" y2="${y0 + h}" stroke="#1f4e79"/>` +
@@ -574,17 +590,14 @@ function dibujo(tipo, m, ancho = 340, anexos = [], puntos = false, vista = "") {
                 `<line x1="${xi}" y1="${y0 + h - hl}" x2="${xi}" y2="${y0 + h}" stroke="#1f4e79"/>` +
                 `<text x="${xi - 5}" y="${y0 + h - hl / 2}" text-anchor="end" fill="#1f4e79">${mm(+m.A)}</text>`;
        })() :
-       `<line x1="${x0 + w + dx + 15}" y1="${y0}" x2="${x0 + w + dx + 15}" y2="${y0 + h}" stroke="#1f4e79"/>` +
-       `<text x="${x0 + w + dx + 20}" y="${y0 + h / 2}" fill="#1f4e79">${mm(esEscalera(tipo) && !anexos.length ? (+m.A || 0) + sube : A)}</text>`) +
+       `<line x1="${x0 + w + dx + 15}" y1="${cy1}" x2="${x0 + w + dx + 15}" y2="${cy2}" stroke="#1f4e79"/>` +
+       `<text x="${x0 + w + dx + 20}" y="${(cy1 + cy2) / 2}" fill="#1f4e79">${mm(ex ? ex.y2 - ex.y1 : esEscalera(tipo) && !anexos.length ? (+m.A || 0) + sube : A)}</text>`) +
        (sube > 0 ? `<text x="${x0 + w / 2}" y="${y0 + h + dy + 45}" text-anchor="middle" fill="#555">alto ${mm(+m.A || 0)} · sube ${mm(sube)} mm (${mm(gradosEscalera(B, sube))}°)</text>` +
                    `<text x="${x0 + w / 2}" y="${y0 + h + dy + 60}" text-anchor="middle" fill="#555">diagonal <tspan font-weight="700" fill="#1f4e79">${mm(Math.round(Math.hypot(B, sube)))} mm</tspan>${aEsc ? " · subida no a escala" : ""}</text>` : "");
-  if (lmt) {  // medida por fuera con el tapajuntas del marco (18-12-2026)
-    const cm = cajaTJ(c, mtAct), yy = y0 + h + dy + 45 + (sube > 0 ? 32 : 0);
-    s += `<text x="${x0 + w / 2}" y="${yy}" text-anchor="middle" fill="#4f6070"><title>Tapajuntas del marco ${mt.info.codigos.join(", ")}</title>` + (mt.info.dato
-      ? `por fuera: <tspan font-weight="700">${mm(cm.x2 - cm.x1)} × ${mm(cm.y2 - cm.y1)}</tspan>` +
-        (mt.info.distintos ? `</text><text x="${x0 + w / 2}" y="${yy + 14}" text-anchor="middle" fill="#4f6070" font-size="10">` +
-                             `distinto ancho: ${mt.info.distintos.join(" mm, ")} mm (cota con el mayor)` : "")
-      : `tapajuntas: medida por confirmar`) + `</text>`;
+  if (lmt) {  // debajo: el hueco (las cotas ya van por fuera) o «medida por confirmar» (18-12-2026)
+    const yy = y0 + h + dy + 45 + (sube > 0 ? 32 : 0), tit = [mt.info && mtAct.length ? `Tapajuntas del marco ${mt.info.codigos.join(", ")}` : "",
+      tjAct.length ? `Tapajuntas ${m.tapajuntas.perfil}` : ""].filter(Boolean).join(" · ");
+    s += notas.map((t, n) => `<text x="${x0 + w / 2}" y="${yy + 14 * n}" text-anchor="middle" fill="#4f6070">${n ? "" : `<title>${tit}${ex ? " · cotas por fuera con el tapajuntas" : ""}</title>`}${t}</text>`).join("");
   }
   if (puntos) c.piezas.forEach((p, i) => {
     const px = x0 + p.x * k, py = y0 + p.y * k, pw = p.w * k, ph = p.h * k;
