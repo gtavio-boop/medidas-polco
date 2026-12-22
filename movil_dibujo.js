@@ -134,7 +134,18 @@ function ventanaSVG(tipo, m, x0, y0, k, o) {
     return s;
   }
   if (tipo.clase === "barandilla") {  // barandilla (05-12-2026): patas cada 1,25 m como mucho, pasamano, guías y barrotes o cristal
-    const cod = tipo.codigo.slice(-2), B = +m.B || 0, D = cod === "B4" ? +m.D || 0 : 0;
+    const cod = tipo.codigo.slice(-2), B = +m.B || 0;
+    if (/^B[789]$/.test(cod)) {  // ALB5 Glass (22-12-2026): sin patas, cristales de 2 m como mucho con 1 cm entre ellos y el perfil abajo
+      const n = Math.max(1, Math.ceil(B / 2000 - 1e-9)), sep = Math.max(1.5, 10 * k), aw = (w - (n - 1) * sep) / n, ph = Math.max(4, 120 * k);
+      s = "";
+      for (let i = 0; i < n; i++) {
+        const x = x0 + i * (aw + sep);
+        s += `<rect x="${x}" y="${y0}" width="${aw}" height="${h}" fill="#dfeef5" fill-opacity=".5" stroke="${o.hoja}"/>` +
+             `<line x1="${x + aw * 0.35}" y1="${y0 + h * 0.6}" x2="${x + aw * 0.6}" y2="${y0 + h * 0.25}" stroke="${o.hoja}" stroke-opacity=".45"/>`;
+      }
+      return s + `<rect x="${x0}" y="${y0 + h - ph}" width="${w}" height="${ph}" fill="${o.col}" fill-opacity=".6" stroke="${o.col}"/>`;
+    }
+    const D = cod === "B4" ? +m.D || 0 : 0;
     const T = Math.max(1, Math.ceil(Math.hypot(B, D) / 1250));  // apoyos cada 1250 mm (Gustavo, 07-12-2026)  // en la escalera, los tramos por el largo inclinado, como el cálculo (06-12-2026)
     const pw = Math.max(2, ({B4: 70, B6: 70, B5: 60})[cod] * k || 40 * k), gh = Math.max(2, 48 * k);
     const lt = (w - (T + 1) * pw) / T, cristal = cod === "B3", bw = Math.max(1.5, ({B2: 30, B6: 32})[cod] * k || 15 * k);
@@ -266,9 +277,16 @@ function ventanaSVG(tipo, m, x0, y0, k, o) {
          (o.textos ? `<text x="${x0 + w / 2}" y="${y0 + h - d - 8}" text-anchor="middle" fill="#666">fijo</text>` : "");
     return s;
   }
-  if (/-C1$/.test(tipo.codigo)) {  // corredera de 1 hoja y 1 carril (05-12-2026): la hoja es la mitad y corre por delante de la pared
+  const tramaLamas = (x, y, aw, ah) => {  // lamas en vez de cristal (21-12-2026): trama a paso fijo, no el número real
+    const paso = o.textos ? 7 : 5;
+    let t = "";
+    for (let q = y + paso; q < y + ah - 1; q += paso) t += `<line x1="${x + 2}" y1="${q.toFixed(1)}" x2="${x + aw - 2}" y2="${q.toFixed(1)}"/>`;
+    return `<g stroke="${o.hoja}" stroke-opacity=".35" stroke-width=".8" data-lamas="1">${t}</g>`;
+  };
+  if (/-C1(L[MF])?$/.test(tipo.codigo)) {  // corredera de 1 hoja y 1 carril (05-12-2026): la hoja es la mitad y corre por delante de la pared
     const hw = w / 2, x = x0 + hw, yc = y0 + h / 2, l = Math.min(o.textos ? 14 : 10, hw / 4), xc = x + hw / 2;
     s += `<rect x="${x + d}" y="${y0 + d}" width="${Math.max(0, hw - 2 * d)}" height="${Math.max(0, h - 2 * d)}" fill="none" stroke="${o.hoja}"/>` +
+         (inf.lamas ? tramaLamas(x + d, y0 + d, hw - 2 * d, h - 2 * d) : "") +
          `<line x1="${xc + l}" y1="${yc}" x2="${xc - l}" y2="${yc}" stroke="${o.flecha}" stroke-width="2"/>` +
          `<path d="M${xc - l} ${yc} l${l / 2} -${l / 3} v${2 * l / 3}z" fill="${o.flecha}"/>` +
          (o.textos ? `<text x="${x0 + hw / 2}" y="${yc + 4}" text-anchor="middle" fill="#999">pared</text>` : "");
@@ -278,13 +296,8 @@ function ventanaSVG(tipo, m, x0, y0, k, o) {
   for (let i = 0; i < n; i++) {
     const x = x0 + i * hw;
     s += `<rect x="${x + d}" y="${yi + d}" width="${Math.max(0, hw - 2 * d)}" height="${Math.max(0, hh - 2 * d)}" fill="${/-TL1$/.test(tipo.codigo) ? "#dcd6cb" : "none"}" stroke="${o.hoja}"/>`;  // tapaluz: chapa
-    if (inf.lamas) {  // AL13 (21-12-2026, informe Revision_dibujos): lamas en vez de cristal. Trama simbólica a paso fijo
-      // de pantalla, para no dar a entender cuántas lamas lleva (el libro no lo da: por confirmar con Gustavo)
-      const paso = o.textos ? 7 : 5;
-      let t = "";
-      for (let y = yi + d + paso; y < yi + hh - d - 1; y += paso) t += `<line x1="${x + d + 2}" y1="${y.toFixed(1)}" x2="${x + hw - d - 2}" y2="${y.toFixed(1)}"/>`;
-      s += `<g stroke="${o.hoja}" stroke-opacity=".35" stroke-width=".8" data-lamas="1">${t}</g>`;
-    }
+    // AL13 y AL14 de lamas (21 y 22-12-2026): trama simbólica, para no dar a entender cuántas lamas lleva
+    if (inf.lamas) s += tramaLamas(x + d, yi + d, hw - 2 * d, hh - 2 * d);
     if (tipo.clase === "corredera") {
       const yc = yi + hh / 2, dir = o.parteHoja === "izq" ? -1 : i % 2 ? -1 : 1, xc = x + hw / 2, l = Math.min(o.textos ? 14 : 10, hw / 4);  // con fijo a la izquierda, hacia él
       s += `<line x1="${xc - l * dir}" y1="${yc}" x2="${xc + l * dir}" y2="${yc}" stroke="${o.flecha}" stroke-width="2"/>` +
@@ -728,4 +741,137 @@ function dibujoVistas(tipo, m, ancho = 340, anexos = [], puntos = false) {
                                svg.replace('style="font:11px sans-serif"', 'style="max-width:100%;height:auto;font:11px sans-serif"') + `</div>`;
   return `<div class="vistas" style="display:flex;gap:8px;justify-content:center;align-items:flex-start">` +
          fig("Visto desde dentro", d) + fig("Visto desde fuera", f) + "</div>";
+}
+// ------------------------------------------------------------ qué campos salen y cuáles dependen de otros
+// 22-12-2026, Valentín: «necesito que el programa de POLCO adapte los campos que hay que rellenar según serie» y «si
+// cuando elijo otra cosa tiene que modificar otros campos que así lo haga». Va en este trozo para que el ordenador y el
+// móvil sigan las MISMAS reglas (movil.dibujo_js). Los datos de cada tipo los da calculo.campos_de (t.campos).
+// Un trabajo ya guardado no se toca al abrirlo: lo que tuviera puesto («asi») se queda hasta que se cambie a mano.
+const TIPO_PANEL_PUERTA = "Panel de puerta Alucansa";
+const llevaCristal = t => !!t && (t.campos ? !!t.campos.cristal : true);  // sin el dato (móvil a medio actualizar) no se quita nada
+const esDobleCristal = c => /^Doble/.test(c?.tipo || "");
+const gomasCristal = () => {
+  const a = typeof obra !== "undefined" && obra ? obra.ajustes?.gomas_cristal : undefined;
+  const g = [a, DATOS.ajustes?.gomas_cristal, DATOS.gomas_cristal, 3].find(v => v !== undefined && v !== null && v !== "");
+  return +g || 0;
+};
+const datosCristal = c => c ? ((typeof CRISTALES !== "undefined" ? CRISTALES : cristales()).find(q => q.codigo === c.codigo) || c) : null;
+const mmTxt = n => String(Math.round(n * 10) / 10).replace(".", ",");
+const abreFuera = (t, x) => !!t && ["ventana", "puerta"].includes(t.clase) && !/-TL1$/.test(t.codigo) &&
+  (t.apertura ? x.apertura === "exterior" : x.abre === "fuera");
+// mm libres con cada junquillo en la hoja y en el fijo: {hoja: {libro, lista: [[mm, junquillo]…]}, fijo: …}
+function huecosCristal(t, x) {
+  const h = {...((t?.campos?.huecos || {})[abreFuera(t, x) ? "fuera" : "dentro"] || {})};
+  if ((t?.perfiles_hoja || []).find(p => p.codigo === x.hoja)?.incorporado) delete h.hoja;  // no está en la tabla de Alucan
+  return h;
+}
+// Grueso mayor de cristal que cabe (con las gomas), o null si la tabla de Alucan no trae la serie
+function topeCristal(t, x) {
+  const topes = Object.values(huecosCristal(t, x)).map(g => Math.max(...g.lista.map(l => l[0])));
+  return topes.length ? Math.min(...topes) - gomasCristal() : null;
+}
+// Por qué un cristal no vale en un tipo; vacío = vale (o no se sabe). No lo prohíbe: va aparte, al final de la lista.
+function motivoCristal(t, x, c, tope = topeCristal(t, x)) {
+  if (!t || !c) return "";
+  if (t.clase === "techo" && c.techo === false) return "en un techo tiene que ser laminar o policarbonato";
+  if (c.tipo === TIPO_PANEL_PUERTA && t.clase !== "puerta") return "solo para puertas";
+  if (tope !== null && c.espesor && c.espesor > tope + 0.001) return `no cabe: máximo ${mmTxt(tope)} mm`;
+  return "";
+}
+const junquilloSirve = (t, x, j, c) => !c?.espesor || Object.values(huecosCristal(t, x)).every(g => {
+  const l = g.lista.find(q => q[1] === j); return !l || l[0] >= c.espesor + gomasCristal(); });
+// El junquillo que pone solo el cálculo para ese cristal («» = no se sabe)
+function junquilloSolo(t, x, c) {
+  if (!c?.espesor) return "";
+  const r = Object.entries(huecosCristal(t, x)).map(([g, h]) => {
+    const l = h.lista.find(q => q[0] >= c.espesor + gomasCristal());
+    return l ? [g, l[1] === h.libro.replace(/E$/, "") ? h.libro : l[1]] : null; });
+  if (!r.length || r.includes(null)) return "";
+  return unicos(r.map(q => q[1])).length === 1 ? r[0][1] : r.map(([g, j]) => `${j} en ${g === "fijo" ? "el fijo" : "la hoja"}`).join(" y ");
+}
+// Junquillos del desplegable: [código, texto]; dice cuál va solo y cuáles no dejan sitio al cristal elegido
+function opcionesJunquillo(t, x) {
+  const c = llevaCristal(t) ? datosCristal(x.cristal) : null, solo = junquilloSolo(t, x, c), js = t?.junquillos || [];
+  return [["", solo ? `Automático: ${solo} (para cristal de ${mmTxt(c.espesor)} mm)` : "Automático (según el grueso del cristal)"],
+    ...js.map(j => [j.codigo, j.texto + (junquilloSirve(t, x, j.codigo, c) ? "" : ` — no cabe el cristal de ${mmTxt(c.espesor)} mm`)]),
+    ...(x.junquillo && !js.some(j => j.codigo === x.junquillo) ? [[x.junquillo, `${x.junquillo} · el que estaba guardado`]] : [])];
+}
+// Marcos, hojas… del desplegable, con el que estuviera guardado aunque ya no esté en la lista
+const conElGuardado = (lista, valor) => !valor || lista.some(q => q.codigo === valor) ? lista :
+  [...lista, {codigo: valor, texto: `${valor} · el que estaba guardado`}];
+const llevaReticula = (t, x) => esDobleCristal(x.cristal);  // la retícula va dentro de la cámara
+const herrajesSolos = (t, x, med = x) => !t?.campos?.sin_auto || !!(+med.TV || +med.TH || x.anexos?.length || x.enmarcado);
+// El cristal de la pieza 1 vale también para las añadidas que no llevan el suyo, aunque la pieza 1 no lleve cristal
+const piezaConCristal1 = x => (x.anexos || []).some(a => !a.cristal_propio && llevaCristal(DATOS.tipos.find(q => q.codigo === a.tipo)));
+const pideCristal = (t, x) => llevaCristal(t) || piezaConCristal1(x);
+// Opciones de un desplegable de cristal: [valor, texto, motivo]; las que no valen, en un grupo al final
+function opcionesConMotivo(lista, elegido, t) {
+  const op = ([v, n, m]) => `<option value="${esc(v)}"${v === elegido ? " selected" : ""}>${esc(n)}${m ? ` — ${esc(m)}` : ""}</option>`;
+  const no = lista.filter(o => o[2]);
+  return lista.filter(o => !o[2]).map(op).join("") + (no.length ? `<optgroup label="⚠ No valen en ${esc(t?.codigo || "")}">${no.map(op).join("")}</optgroup>` : "");
+}
+// Valores de un campo del cristal (tipo o acabado): no vale si no vale ninguno de los suyos
+function valoresCristal(lista, campo, t, x) {
+  const tope = topeCristal(t, x), g = new Map();
+  for (const c of lista) { const m = motivoCristal(t, x, c, tope); g.set(c[campo], g.has(c[campo]) ? g.get(c[campo]) && m : m); }
+  return [...g].map(([v, m]) => [v, v, m]);
+}
+const primerCristal = (lista, t, x) => { const tope = topeCristal(t, x); return lista.find(c => !motivoCristal(t, x, c, tope)) || lista[0]; };
+
+// Lo que se deja atrás al cambiar de tipo se recuerda, por si se vuelve. med: donde están las medidas (en el móvil, h.medidas)
+const LISTAS_TIPO = ["junquillo", "marco", "hoja", "rodamiento", "opcion_herraje"], MEDIDAS_TIPO = ["A1", "B1", "N", "C", "D", "TV", "TH", "HT"];
+function recordarCampos(x, rec, med = x) {
+  rec.porTipo = rec.porTipo || {}; rec.med = rec.med || {};
+  rec.porTipo[x.tipo] = Object.fromEntries(LISTAS_TIPO.map(k => [k, x[k] || ""]));
+  for (const k of MEDIDAS_TIPO) if (+med[k]) rec.med[k] = +med[k];
+}
+function restaurarCampos(x, t, rec, med = x) {  // x.tipo ya es el nuevo
+  const usa = [...(t?.medidas || []), ...(t?.clase === "fijo" ? ["TV", "TH", "HT"] : [])];
+  for (const k of MEDIDAS_TIPO) if (usa.includes(k) && !+med[k] && rec.med?.[k]) med[k] = rec.med[k];
+  for (const [k, v] of Object.entries(rec.porTipo?.[x.tipo] || {})) if (v) x[k] = v;
+}
+const fotoCampos = x => JSON.parse(JSON.stringify({tipo: x.tipo, cristal: x.cristal || null, reticula: x.reticula || null,
+  ...Object.fromEntries(LISTAS_TIPO.map(k => [k, x[k] || ""]))}));
+// Pone de acuerdo unos campos con otros y devuelve, en frases, lo que ha cambiado. asi: fotoCampos del trabajo al abrirlo
+// guardado ({} si es nuevo): lo que ya estaba así en su mismo tipo no se cambia solo.
+function ajustarCampos(x, t, asi, rec) {
+  const dicho = [];
+  if (!t) return dicho;
+  const igual = k => asi.tipo === x.tipo && JSON.stringify(asi[k] || "") === JSON.stringify(x[k] || "");
+  const mismoCristal = asi.tipo === x.tipo && (asi.cristal?.codigo || "") === (x.cristal?.codigo || "");
+  const rods = t.clase === "corredera" ? (DATOS.rodamientos_serie || {})[t.serie] || (t.serie === "AL19RPT" ? DATOS.rodamientos_al19 || [] : []) : [];
+  for (const [k, lista, que, queda] of [["marco", t.marcos || [], "El marco", "queda el del libro"], ["hoja", t.perfiles_hoja || [], "La hoja", "queda la del libro"],
+    ["junquillo", t.junquillos || [], "El junquillo", "queda el automático"], ["rodamiento", rods, "El rodamiento", "queda el automático"],
+    ["opcion_herraje", t.opcion?.lista || [], "El herraje", "queda el de siempre"]]) {
+    if (!x[k] || lista.some(q => q.codigo === x[k]) || igual(k)) continue;
+    dicho.push(`${que} ${x[k]} no es de ${t.codigo}: ${lista.length ? queda : "se quita"}.`); x[k] = "";
+  }
+  // cristal
+  if (x.cristal && !pideCristal(t, x) && !mismoCristal) {
+    rec.cristal = x.cristal; x.cristal = null;
+    dicho.push(`${t.codigo} no lleva cristal: se quita (si vuelves a un modelo con cristal, se pone otra vez).`);
+  } else if (!x.cristal && rec.cristal && pideCristal(t, x)) {
+    x.cristal = rec.cristal; rec.cristal = null; dicho.push("Se vuelve a poner el cristal que habías elegido.");
+  }
+  // retícula: solo dentro de un cristal con cámara
+  if (x.reticula?.ancho && !llevaReticula(t, x) && !(mismoCristal && igual("reticula"))) {
+    rec.reticula = x.reticula; x.reticula = null;
+    if (x.cristal) dicho.push("La retícula va dentro de la cámara y este cristal no tiene: se quita.");
+  } else if (!x.reticula?.ancho && rec.reticula && llevaReticula(t, x)) {
+    x.reticula = rec.reticula; rec.reticula = null; dicho.push("Se vuelve a poner la retícula que habías elegido.");
+  }
+  // junquillo a mano que no deja sitio al cristal
+  const c = llevaCristal(t) ? datosCristal(x.cristal) : null;
+  if (x.junquillo && c && !junquilloSirve(t, x, x.junquillo, c) && !(mismoCristal && igual("junquillo"))) {
+    const solo = junquilloSolo(t, x, c);
+    dicho.push(`El junquillo ${x.junquillo} no deja sitio al cristal de ${mmTxt(c.espesor)} mm: ${solo ? `va el ${solo}, automático` : "queda el automático"}.`);
+    x.junquillo = "";
+  }
+  return dicho;
+}
+// Pieza añadida que cambia de serie o de tipo: fuera lo que el nuevo no usa
+function limpiarPieza(a, t) {
+  for (const q of ["A1", "B1", "N"]) if (!t?.medidas.includes(q)) a[q] = 0;
+  if (t?.clase !== "fijo") for (const q of ["TV", "TH", "HT"]) delete a[q];
+  if (!llevaCristal(t)) { a.cristal_propio = false; a.cristal = null; }
 }
