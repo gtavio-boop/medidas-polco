@@ -33,6 +33,26 @@ function travesanosSVG(m, x0, yb, w, yTopIn, d, k, o) {
 // Ventanillos AL-7 de apertura superior (17-12-2026, Valentín: «En la AL-7 falta el ventanillo apertura superior con
 // junquillo (hoja 0721) y sin junquillo (hoja 0723)»): bisagras abajo y cierre arriba (18-12-2026). Igual que calculo.apertura_superior.
 const aperturaSuperior = t => !!t && /-V1(P|OS)$/.test(t.codigo || "");
+// Lo que el dibujo saca del despiece (calculo.info_dibujo; 21-12-2026, Valentín, informe Revision_dibujos: «Corrige los
+// fallos de representación gráfica detectados, especialmente los fijos laterales, los montantes de los fijos superiores
+// y la representación de las lamas»): fijo lateral, montantes del fijo de arriba, cristal del fijo sin medir, lamas,
+// bisagras según el alto y la hoja de los ventanillos. Si el tipo viene de un trabajo guardado (sin «dibujo»), se busca
+// por su código en los tipos de ahora, así los presupuestos y hojas viejos se dibujan igual sin tocarlos.
+const tipoActualDe = t => (t && typeof DATOS !== "undefined" && DATOS && Array.isArray(DATOS.tipos) && DATOS.tipos.find(x => x.codigo === t.codigo)) || null;
+const infoDibujo = t => (t && (t.dibujo || tipoActualDe(t)?.dibujo)) || {};
+// Lado del fijo lateral, visto desde dentro (21-12-2026, Valentín: «incorpora la posibilidad de elegir el fijo lateral a
+// la izquierda o a la derecha en AL67RPT-HO1F y AL19RPT-C1F»): «der» por defecto (y en los presupuestos de antes, sin dato)
+const conFijoLado = t => !!infoDibujo(t).fijo_lateral;
+const fijoIzq = m => m?.fijo_lado === "izq";
+// Al pasar el fijo al otro lado, la pieza se da la vuelta entera: las bisagras de la hoja también cambian de lado
+// (la manilla sigue junto al fijo). Lo usan el editor y el móvil al pulsar el fijo o cambiar el desplegable.
+function cambiarFijoLado(t, x, lado) {
+  if (!x || !conFijoLado(t)) return;
+  const antes = fijoIzq(x) ? "izq" : "der", nuevo = lado || (antes === "izq" ? "der" : "izq");
+  if (nuevo === antes) return;
+  x.fijo_lado = nuevo;
+  if (t.clase !== "corredera") x.bisagras = x.bisagras === "der" ? "izq" : "der";
+}
 function ventanaSVG(tipo, m, x0, y0, k, o) {
   if (esInclinado(tipo, m)) {  // fijo con la parte de arriba inclinada (16-12-2026)
     const w = (+m.B || 0) * k, hl = (+m.A || 0) * k, hr = (+m.A2 || 0) * k, h = Math.max(hl, hr), d = o.ins, yb = y0 + h;
@@ -49,11 +69,46 @@ function ventanaSVG(tipo, m, x0, y0, k, o) {
       `<text x="${x0 + w - d - 4}" y="${yb - Math.min(hr, 2 * h / 3) / 2}" text-anchor="end" fill="#1f4e79" font-size="10">${mm(+m.A2)}</text>`;
     return s;
   }
-  const conN = (tipo?.medidas || []).includes("N");
+  const conN = (tipo?.medidas || []).includes("N"), inf = infoDibujo(tipo);
+  // Fijo lateral (21-12-2026, informe Revision_dibujos, «Dos fijos laterales que no se ven»): el cálculo lleva dos
+  // cristales y el dibujo salía con una sola hoja de todo el ancho. AL67RPT-HO1F: B = hoja y B1 = fijo; AL19RPT-C1F: B
+  // entero, mitad hoja y mitad fijo (hoja ruleta (B/2)−41 y junquillo del fijo (B/2)−38,5). La hoja (flecha, bisagras,
+  // manilla) se dibuja solo en su parte y el fijo a la derecha visto desde dentro (desde fuera, en espejo).
+  // El lado se elige (21-12-2026): «izq» pone el fijo a la izquierda visto desde dentro; la hoja va al otro lado y la
+  // flecha de la corredera apunta siempre hacia el fijo. Pulsando el fijo (data-fijo-lado = nº de pieza) se cambia.
+  if (inf.fijo_lateral && !o.parteHoja) {
+    const Bm = +m.B || 0, bh = inf.fijo_lateral === "B1" ? Bm : Bm / 2, bf = inf.fijo_lateral === "B1" ? (+m.B1 || 0) : Bm / 2;
+    if (bh > 0 && bf > 0) {
+      const izqF = fijoIzq(m), wf = bf * k, xf = izqF ? x0 : x0 + bh * k, xh = izqF ? x0 + wf : x0, xt = izqF ? xf + wf : xf;
+      const hf = ((+m.A || 0) + (+m.A1 || 0)) * k, d = o.ins;
+      let s = ventanaSVG(tipo, {...m, B: bh, B1: 0}, xh, y0, k, {...o, parteHoja: izqF ? "izq" : "der"});
+      s += `<g data-fijo-lado="${o.pieza ?? 0}" style="cursor:pointer"><title>Fijo lateral (pulsa para pasarlo al otro lado)</title>` +
+           `<rect x="${xf}" y="${y0}" width="${wf}" height="${hf}" fill="${o.fondo}" stroke="${o.col}" stroke-width="2" data-fijo-lateral="${izqF ? "izq" : "der"}"/>` +
+           `<line x1="${xt}" y1="${y0}" x2="${xt}" y2="${y0 + hf}" stroke="${o.col}" stroke-width="3"/>` +  // travesaño (1971R, 6755R)
+           `<rect x="${xf + d}" y="${y0 + d}" width="${Math.max(0, wf - 2 * d)}" height="${Math.max(0, hf - 2 * d)}" fill="none" stroke="${o.hoja}"/>` +
+           `<line x1="${xf + wf * 0.3}" y1="${y0 + hf * 0.62}" x2="${xf + wf * 0.62}" y2="${y0 + hf * 0.3}" stroke="${o.hoja}" stroke-opacity=".45"/>` +
+           `<line x1="${xf + wf * 0.42}" y1="${y0 + hf * 0.7}" x2="${xf + wf * 0.7}" y2="${y0 + hf * 0.42}" stroke="${o.hoja}" stroke-opacity=".45"/>` +
+           (o.textos ? `<text x="${xf + wf / 2}" y="${y0 + hf / 2 + 4}" text-anchor="middle" fill="#666">fijo</text>` : "") + `</g>`;
+      return s;
+    }
+  }
   const w = ((+m.B || 0) + (conN ? 0 : (+m.B1 || 0))) * k, h = ((+m.A || 0) + (+m.A1 || 0) + subeEscalera(tipo, m)) * k, a1 = (+m.A1 || 0) * k, d = o.ins;
   let s = `<rect x="${x0}" y="${y0}" width="${w}" height="${h}" fill="${o.fondo}" stroke="${o.col}" stroke-width="2"/>`;
-  if (a1 > 0) s += `<line x1="${x0}" y1="${y0 + a1}" x2="${x0 + w}" y2="${y0 + a1}" stroke="${o.col}" stroke-width="2"/>` +
-                   (o.textos ? `<text x="${x0 + w / 2}" y="${y0 + a1 / 2 + 4}" text-anchor="middle" fill="#666">fijo</text>` : "");
+  if (a1 > 0) {
+    s += `<line x1="${x0}" y1="${y0 + a1}" x2="${x0 + w}" y2="${y0 + a1}" stroke="${o.col}" stroke-width="2"/>`;
+    // Montantes del fijo de arriba (21-12-2026, informe Revision_dibujos): los travesaños verticales del despiece (2941
+    // A1−50 en AL14/AL15-C2F…) parten solo el fijo de arriba, repartidos; las hojas de abajo no se copian arriba.
+    const nm = Math.min(6, Math.max(0, Math.floor(+inf.montantes_fijo || 0))), tv = Math.max(2, 30 * k), sec = w / (nm + 1);
+    for (let j = 1; j <= nm; j++)
+      s += `<rect x="${x0 + j * sec - tv / 2}" y="${y0}" width="${tv}" height="${a1}" fill="${o.col}" fill-opacity=".35" stroke="${o.col}" data-montante="1"/>`;
+    if (o.textos) {
+      // el cálculo no saca el cristal del fijo de arriba: el aviso también junto al dibujo (no está en el precio)
+      const sinMedir = inf.fijo_sin_medir, dos = sinMedir && a1 >= 24, fs = Math.max(7, Math.min(11, (sec - 6) / 9.5));
+      s += `<text x="${x0 + sec / 2}" y="${y0 + a1 / 2 + (dos ? -2 : 4)}" text-anchor="middle" fill="#666"${sinMedir && !dos ? ` font-size="${Math.max(7, Math.min(11, (sec - 6) / 11))}"` : ""}>fijo${sinMedir && !dos ? " · cristal sin medir" : ""}</text>` +
+           (dos ? `<text x="${x0 + sec / 2}" y="${y0 + a1 / 2 + 11}" text-anchor="middle" font-size="${fs}" font-weight="600" fill="#b5651d" stroke="#fff" stroke-width="3" paint-order="stroke">cristal sin medir</text>` : "");
+      for (let j = 1; j <= nm; j++) s += `<text x="${x0 + (j + 0.5) * sec}" y="${y0 + a1 / 2 + 4}" text-anchor="middle" fill="#666">fijo</text>`;
+    }
+  }
   if (tipo.clase === "mosquitero") {  // mosquitera: marco y tela en cuadrícula (y la Kombo con su travesaño: antes salía como ventana, 06-12-2026)
     let t = "";
     const paso = Math.max(5, 60 * k);
@@ -223,8 +278,15 @@ function ventanaSVG(tipo, m, x0, y0, k, o) {
   for (let i = 0; i < n; i++) {
     const x = x0 + i * hw;
     s += `<rect x="${x + d}" y="${yi + d}" width="${Math.max(0, hw - 2 * d)}" height="${Math.max(0, hh - 2 * d)}" fill="${/-TL1$/.test(tipo.codigo) ? "#dcd6cb" : "none"}" stroke="${o.hoja}"/>`;  // tapaluz: chapa
+    if (inf.lamas) {  // AL13 (21-12-2026, informe Revision_dibujos): lamas en vez de cristal. Trama simbólica a paso fijo
+      // de pantalla, para no dar a entender cuántas lamas lleva (el libro no lo da: por confirmar con Gustavo)
+      const paso = o.textos ? 7 : 5;
+      let t = "";
+      for (let y = yi + d + paso; y < yi + hh - d - 1; y += paso) t += `<line x1="${x + d + 2}" y1="${y.toFixed(1)}" x2="${x + hw - d - 2}" y2="${y.toFixed(1)}"/>`;
+      s += `<g stroke="${o.hoja}" stroke-opacity=".35" stroke-width=".8" data-lamas="1">${t}</g>`;
+    }
     if (tipo.clase === "corredera") {
-      const yc = yi + hh / 2, dir = i % 2 ? -1 : 1, xc = x + hw / 2, l = Math.min(o.textos ? 14 : 10, hw / 4);
+      const yc = yi + hh / 2, dir = o.parteHoja === "izq" ? -1 : i % 2 ? -1 : 1, xc = x + hw / 2, l = Math.min(o.textos ? 14 : 10, hw / 4);  // con fijo a la izquierda, hacia él
       s += `<line x1="${xc - l * dir}" y1="${yc}" x2="${xc + l * dir}" y2="${yc}" stroke="${o.flecha}" stroke-width="2"/>` +
            `<path d="M${xc + l * dir} ${yc} l${-l / 2 * dir} -${l / 3} v${2 * l / 3}z" fill="${o.flecha}"/>`;
     } else if (aperturaSuperior(tipo)) {  // ventanillo de apertura superior: bisagras ABAJO y cierre arriba, la hoja se
@@ -257,7 +319,10 @@ function ventanaSVG(tipo, m, x0, y0, k, o) {
       const seVen = !o.vista || (o.vista === "fuera") === abreFuera;
       if (tipo.clase !== "vaivén" && seVen) {
         const medio = n > 2 && i > 0 && i < n - 1, altoMm = +m.A || 0;  // A = alto de la hoja (A1 va aparte)
-        const nb = tipo.clase === "puerta" ? 3 : medio ? 2 + Math.max(0, Math.ceil((altoMm - 1500) / 250)) : 2;
+        // tipos con las bisagras según el alto en su despiece (tapaluz AL9-TL1: 2 + A//1201 → 3 a partir de 1201;
+        // 21-12-2026, informe Revision_dibujos: el dibujo ponía 2 y el cálculo 3). El sitio es orientativo.
+        const porAlto = n === 1 && Array.isArray(inf.bisagras_alto) ? inf.bisagras_alto.filter(p => altoMm >= p[0]).pop() : null;
+        const nb = porAlto ? porAlto[1] : tipo.clase === "puerta" ? 3 : medio ? 2 + Math.max(0, Math.ceil((altoMm - 1500) / 250)) : 2;
         const e = o.textos ? 1 : 0.6, bw = 5 * e, bh = Math.min(16 * e, (hh - 2 * d) / (nb * 2.2));
         const ya = yi + d + Math.max(bh, 180 * k), yb = yi + hh - d - Math.max(bh, 180 * k);  // a unos 18 cm de cada punta
         for (let j = 0; j < nb; j++) {
@@ -289,6 +354,18 @@ function ventanaSVG(tipo, m, x0, y0, k, o) {
     const fs = Math.max(8, Math.min(12, (w - 2 * d) / (txt.length * 0.56))), ty = aperturaSuperior(tipo) ? yi + hh * 0.62 : yi + hh - d - Math.max(6, 0.5 * fs);  // ventanillo: arriba va el cierre y abajo las bisagras
     s += `<text x="${x0 + w / 2}" y="${ty}" text-anchor="middle" font-size="${fs}" font-weight="600" fill="${fuera ? "#b5651d" : "#1f4e79"}"` +
          ` stroke="#fff" stroke-width="3" paint-order="stroke">${txt}</text>`;
+    // Ventanillos AL7-V1P / V1OS (21-12-2026, informe Revision_dibujos): la silueta es igual; se dice qué hoja lleva
+    if (aperturaSuperior(tipo) && inf.hoja) {
+      const hj = m.hoja || inf.hoja, inc = m.hoja && m.hoja !== inf.hoja ? /junquillo incorporado/.test((tipoActualDe(tipo)?.perfiles_hoja || []).find(x => x.codigo === m.hoja)?.texto || "") || !!m.hoja_inc : !inf.con_junquillo;
+      s += `<text x="${x0 + w / 2}" y="${ty + fs + 3}" text-anchor="middle" font-size="${Math.max(8, fs - 2)}" fill="#555" stroke="#fff" stroke-width="3" paint-order="stroke">hoja ${esc(hj)} ${inc ? "sin junquillo aparte" : "con junquillo"}</text>`;
+    }
+  }
+  if (o.textos && inf.lamas) {  // tipo de lama arriba; el número, por confirmar
+    const txt = `lamas ${inf.lamas} · n.º por confirmar`, fs = Math.max(8, Math.min(11, (w - 2 * d) / (txt.length * 0.56)));
+    s += `<text x="${x0 + w / 2}" y="${yi + d + fs + 4}" text-anchor="middle" font-size="${fs}" fill="#555" stroke="#fff" stroke-width="3" paint-order="stroke">${txt}</text>`;
+  }
+  if (o.textos && /-PH$/.test(tipo.codigo)) {  // hoja de paño: una hoja suelta de corredera (el aviso del cálculo se queda)
+    s += `<text x="${x0 + w / 2}" y="${yi + d + 14}" text-anchor="middle" font-size="10" fill="#8a4b08" stroke="#fff" stroke-width="3" paint-order="stroke">hoja suelta (de paño)</text>`;
   }
   return s;
 }
@@ -541,7 +618,12 @@ function dibujo(tipo, m, ancho = 340, anexos = [], puntos = false, vista = "") {
     cj.y1 = Math.min(cj.y1, hq.y1 - ly); cj.y2 = Math.max(cj.y2, hq.y2 + ly);
   }
   // fijo inclinado solo: los dos altos con cota por fuera, el de la izquierda a la izquierda (16-12-2026)
-  const incl = !anexos.length && esInclinado(tipo, m), mi = incl ? 50 : 0;
+  const incl = !anexos.length && esInclinado(tipo, m);
+  // Cotas parciales (21-12-2026, informe Revision_dibujos: «Añadir cotas parciales A y A1»): con fijo de arriba, A1 y A a
+  // la izquierda; con fijo lateral, debajo del total, lo que es hoja y lo que es fijo (cotas de reparto, no de cristal).
+  const infD = infoDibujo(tipo), parcA = !anexos.length && !incl && !esEscalera(tipo) && (+m.A1 || 0) > 0 && (+m.A || 0) > 0;
+  const fl = !anexos.length && infD.fijo_lateral ? (infD.fijo_lateral === "B1" ? [+m.B || 0, +m.B1 || 0] : [(+m.B || 0) / 2, (+m.B || 0) / 2]) : null;
+  const parcB = !!fl && fl[0] > 0 && fl[1] > 0, mi = incl || parcA ? 50 : 0;
   const Bt = cj.x2 - cj.x1, At = cj.y2 - cj.y1;
   const k = Math.min((ancho - 60 - mar - mi) / Bt, 260 / At), w = B * k, h = A * k;
   const x0 = mar + mi - cj.x1 * k, y0 = mar - cj.y1 * k;
@@ -563,7 +645,7 @@ function dibujo(tipo, m, ancho = 340, anexos = [], puntos = false, vista = "") {
   if (ex && mt.info?.distintos && mtAct.length) notas.push(`<tspan font-size="10">distinto ancho: ${mt.info.distintos.join(" mm, ")} mm (cota con el mayor)</tspan>`);
   if (sinDato) notas.push(`tapajuntas: medida por confirmar`);
   const lmt = notas.length ? 16 + 14 * (notas.length - 1) : 0;
-  const W = Bt * k + 60 + mar + mi, H = At * k + 45 + mar + (sube > 0 ? 32 : 0) + lmt, dy = (cj.y2 - A) * k, dx = (cj.x2 - B) * k;
+  const W = Bt * k + 60 + mar + mi, H = At * k + 45 + mar + (sube > 0 ? 32 : 0) + lmt + (parcB ? 30 : 0), dy = (cj.y2 - A) * k, dx = (cj.x2 - B) * k;
   let s = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="font:11px sans-serif">` + enmarcadoSVG(tramosE, x0, y0, k) + marcoTJSVG(mt, x0, y0, k) + tapajuntasSVG(tramos, x0, y0, k, {numeros: true, quitados: m === actual});
   if (hq) {
     const P = ([x, y]) => [x0 + x * k, y0 + y * k], [tl, tr, br, bl] = hq.p.map(P), mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
@@ -576,7 +658,7 @@ function dibujo(tipo, m, ancho = 340, anexos = [], puntos = false, vista = "") {
   }
   const varias = c.piezas.length > 1;
   c.piezas.forEach((p, i) => {
-    s += ventanaSVG(p.tipo, p.m, x0 + p.x * k, y0 + p.y * k, k, {col:"#333", fondo:"#eef5fb", hoja:"#555", flecha:"#1f4e79", triangulo:"#999", ins:4, textos:true, vista, cotasFuera: incl});
+    s += ventanaSVG(p.tipo, p.m, x0 + p.x * k, y0 + p.y * k, k, {col:"#333", fondo:"#eef5fb", hoja:"#555", flecha:"#1f4e79", triangulo:"#999", ins:4, textos:true, vista, cotasFuera: incl, pieza: i});
     if (varias) s += `<text x="${x0 + (p.x + p.w / 2) * k}" y="${y0 + (p.y + p.h) * k - 6}" text-anchor="middle" fill="#8a4b08" font-size="10">` +
                      `${i + 1} · ${mm(p.w)}×${mm(p.h)}</text>`;
   });
@@ -594,8 +676,21 @@ function dibujo(tipo, m, ancho = 340, anexos = [], puntos = false, vista = "") {
        `<text x="${x0 + w + dx + 20}" y="${(cy1 + cy2) / 2}" fill="#1f4e79">${mm(ex ? ex.y2 - ex.y1 : esEscalera(tipo) && !anexos.length ? (+m.A || 0) + sube : A)}</text>`) +
        (sube > 0 ? `<text x="${x0 + w / 2}" y="${y0 + h + dy + 45}" text-anchor="middle" fill="#555">alto ${mm(+m.A || 0)} · sube ${mm(sube)} mm (${mm(gradosEscalera(B, sube))}°)</text>` +
                    `<text x="${x0 + w / 2}" y="${y0 + h + dy + 60}" text-anchor="middle" fill="#555">diagonal <tspan font-weight="700" fill="#1f4e79">${mm(Math.round(Math.hypot(B, sube)))} mm</tspan>${aEsc ? " · subida no a escala" : ""}</text>` : "");
+  if (parcA) {  // A1 (fijo de arriba) y A, a la izquierda
+    const xl = x0 - 15, a1 = (+m.A1 || 0) * k, tick = y => `<line x1="${xl - 4}" y1="${y}" x2="${xl + 4}" y2="${y}" stroke="#1f4e79"/>`;
+    s += `<line x1="${xl}" y1="${y0}" x2="${xl}" y2="${y0 + h}" stroke="#1f4e79"/>` + tick(y0) + tick(y0 + a1) + tick(y0 + h) +
+         `<text x="${xl - 5}" y="${y0 + a1 / 2 + 4}" text-anchor="end" fill="#1f4e79" font-size="10" data-cota="A1">${mm(+m.A1)}</text>` +
+         `<text x="${xl - 5}" y="${y0 + a1 + (h - a1) / 2 + 4}" text-anchor="end" fill="#1f4e79" font-size="10" data-cota="A">${mm(+m.A)}</text>`;
+  }
+  if (parcB) {  // hoja + fijo, debajo de la cota total, en el orden del dibujo (fijo a la izquierda o a la derecha)
+    const izqF = fijoIzq(m), yl = y0 + h + dy + 38, xm = x0 + (izqF ? fl[1] : fl[0]) * k, tick = x => `<line x1="${x}" y1="${yl - 4}" x2="${x}" y2="${yl + 4}" stroke="#1f4e79"/>`;
+    const izq = izqF ? ["fijo", fl[1]] : ["hoja", fl[0]], der = izqF ? ["hoja", fl[0]] : ["fijo", fl[1]];
+    s += `<line x1="${x0}" y1="${yl}" x2="${x0 + w}" y2="${yl}" stroke="#1f4e79"/>` + tick(x0) + tick(xm) + tick(x0 + w) +
+         `<text x="${(x0 + xm) / 2}" y="${yl + 13}" text-anchor="middle" fill="#1f4e79" font-size="10" data-cota="${izq[0]}">${izq[0]} ${mm(izq[1])}</text>` +
+         `<text x="${(xm + x0 + w) / 2}" y="${yl + 13}" text-anchor="middle" fill="#1f4e79" font-size="10" data-cota="${der[0]}">${der[0]} ${mm(der[1])}</text>`;
+  }
   if (lmt) {  // debajo: el hueco (las cotas ya van por fuera) o «medida por confirmar» (18-12-2026)
-    const yy = y0 + h + dy + 45 + (sube > 0 ? 32 : 0), tit = [mt.info && mtAct.length ? `Tapajuntas del marco ${mt.info.codigos.join(", ")}` : "",
+    const yy = y0 + h + dy + 45 + (sube > 0 ? 32 : 0) + (parcB ? 30 : 0), tit = [mt.info && mtAct.length ? `Tapajuntas del marco ${mt.info.codigos.join(", ")}` : "",
       tjAct.length ? `Tapajuntas ${m.tapajuntas.perfil}` : ""].filter(Boolean).join(" · ");
     s += notas.map((t, n) => `<text x="${x0 + w / 2}" y="${yy + 14 * n}" text-anchor="middle" fill="#4f6070">${n ? "" : `<title>${tit}${ex ? " · cotas por fuera con el tapajuntas" : ""}</title>`}${t}</text>`).join("");
   }

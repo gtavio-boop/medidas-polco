@@ -570,7 +570,7 @@ function pintarAjena() {
     const caja = document.querySelector(`[data-dib-ajeno="${i}"]`), t = tipoDe(h.tipo);
     if (!caja || !t || t.clase === "herrajes") return;
     try {
-      actual = {...h.medidas, forma: h.forma, bisagras: h.bisagras, manecilla: h.manecilla, abre: h.abre, apertura: h.apertura, tapajuntas: h.tapajuntas, enmarcado: h.enmarcado, marco: h.marco};
+      actual = {...h.medidas, forma: h.forma, bisagras: h.bisagras, manecilla: h.manecilla, abre: h.abre, apertura: h.apertura, tapajuntas: h.tapajuntas, enmarcado: h.enmarcado, marco: h.marco, hoja: h.hoja, fijo_lado: h.fijo_lado};
       const anexos = (h.anexos || []).filter(a => tipoDe(a.tipo)).map(a => ({tipo: tipoDe(a.tipo), m: a, donde: a.donde, junto: a.junto, alinear: a.alinear}));
       caja.innerHTML = dibujoVistas(t, actual, Math.min(560, caja.clientWidth || 340) / 2 + 20, anexos) || "";
     } catch { caja.innerHTML = ""; }
@@ -856,6 +856,7 @@ function extrasHueco(h) {  // lo que se ve en la lista de huecos
   if (h.cristal) x.push(h.cristal.composicion || h.cristal.codigo);
   if (h.marco) x.push(`marco ${h.marco}`);
   if (h.hoja) x.push(`hoja ${h.hoja}`);
+  if (h.fijo_lado === "izq" && conFijoLado(tipoDe(h.tipo))) x.push("fijo a la izquierda");
   if (h.cristal && h.reticula?.ancho) x.push(`retícula ${h.reticula.ancho} mm`);
   if (h.anexos?.length) x.push(`+${h.anexos.length} pieza${h.anexos.length === 1 ? "" : "s"} pegada${h.anexos.length === 1 ? "" : "s"}`);
   if (h.tapajuntas) x.push("tapajuntas");
@@ -889,6 +890,8 @@ function camposSentido(t, x, pre) {
   let s = "";
   if (t?.apertura) s += `<label>Apertura</label><select data-k="${pre}apertura">${opc([["practicable", "Practicable (abatible)"], ["oscilo", "Oscilobatiente"], ["exterior", "Apertura exterior"]], x.apertura || "practicable")}</select>`;
   if (conBisagras(t)) s += `<label>Bisagras (visto desde dentro)</label><select data-k="${pre}bisagras">${opc([["izq", "a la izquierda"], ["der", "a la derecha"]], x.bisagras === "der" ? "der" : "izq")}</select>`;
+  // fijo lateral a la izquierda o a la derecha, como en el ordenador (21-12-2026); también pulsando el fijo en el dibujo
+  if (conFijoLado(t)) s += `<label>Fijo lateral (visto desde dentro)</label><select data-k="${pre}fijo_lado">${opc([["der", "a la derecha"], ["izq", "a la izquierda"]], fijoIzq(x) ? "izq" : "der")}</select>`;
   if (conManecilla(t)) s += `<label>Manecilla en la hoja (visto desde dentro)</label><select data-k="${pre}manecilla">${opc([["der", "de la derecha"], ["izq", "de la izquierda"]], x.manecilla === "izq" ? "izq" : "der")}</select>`;
   if (conAbre(t)) s += `<label>Abre hacia</label><select data-k="${pre}abre">${opc([["dentro", "dentro"], ["fuera", "fuera"]], x.abre === "fuera" ? "fuera" : "dentro")}</select>`;
   return s;
@@ -1095,12 +1098,14 @@ function pintarHueco() {
   const pintarDibujo = () => {
     const caja = $("#dib"); if (!caja || caja.hidden) return;
     const t = tipoDe(h.tipo);
-    actual = {...h.medidas, forma: h.forma, bisagras: h.bisagras, manecilla: h.manecilla, abre: h.abre, apertura: h.apertura, tapajuntas: h.tapajuntas, enmarcado: h.enmarcado, marco: h.marco};
+    actual = {...h.medidas, forma: h.forma, bisagras: h.bisagras, manecilla: h.manecilla, abre: h.abre, apertura: h.apertura, tapajuntas: h.tapajuntas, enmarcado: h.enmarcado, marco: h.marco, hoja: h.hoja, fijo_lado: h.fijo_lado};
     const anexos = (h.anexos || []).filter(a => tipoDe(a.tipo)).map(a => ({tipo: tipoDe(a.tipo), m: a, donde: a.donde, junto: a.junto, alinear: a.alinear}));
     let svg = "";
     try { svg = dibujoVistas(t, actual, Math.min(560, caja.clientWidth || 340) / 2 + 20, anexos); } catch (e) { svg = ""; }
     caja.innerHTML = svg || `<div class="gris" style="text-align:center;padding:14px 0">Pon el ancho y el alto para ver el dibujo</div>`;
     caja.onclick = e => {  // pulsar un número del tapajuntas en el dibujo lo quita o lo pone
+      const fl = e.target.closest("[data-fijo-lado]");  // pulsar el fijo lateral lo pasa al otro lado (21-12-2026)
+      if (fl) { const n = +fl.dataset.fijoLado, x = n ? h.anexos?.[n - 1] : h; if (x) { cambiarFijoLado(tipoDe(x.tipo || h.tipo), x); dibujar(); } return; }
       const g = e.target.closest("[data-tj-n]"); if (!g || !h.tapajuntas) return;
       const n = +g.dataset.tjN;
       ponerTramo(n, (h.tapajuntas.quitados || []).map(Number).includes(n)); dibujar();
@@ -1145,6 +1150,7 @@ function pintarHueco() {
       const hs = tipoDe(h.tipo)?.perfiles_hoja || [], libro = hs.find(x => x.texto.includes("(el del libro)"))?.codigo;
       h.hoja = v === libro ? "" : v; return true;
     }
+    if (k === "fijo_lado") { cambiarFijoLado(tipoDe(h.tipo), h, v); return true; }  // y las bisagras con él (21-12-2026)
     if (["color", "cojinete", "junquillo", "apertura", "bisagras", "manecilla", "abre", "herrajes_auto"].includes(k)) { h[k] = v; return false; }
     if (k.startsWith("cri-")) { h.cristal = leerCristal(h.cristal, k, v); if (!h.cristal) h.reticula = null; return true; }
     if (k === "ret.ancho") { h.reticula = v ? {...(h.reticula || {color: "", horizontales: 0, verticales: 0}), ancho: +v} : null; return true; }
@@ -1164,6 +1170,7 @@ function pintarHueco() {
       if (q === "tipo") { a.tipo = v; return true; }
       if (q.startsWith("m.")) { a[q.slice(2)] = Math.round(+v || 0); return false; }
       if (q === "junto") { a.junto = +v; return false; }
+      if (q === "fijo_lado") { cambiarFijoLado(tipoDe(a.tipo), a, v); return true; }
       if (q === "donde") { a.donde = v; const lat = v === "derecha" || v === "izquierda"; a.alinear = lat ? "arriba" : "izquierda"; return true; }
       if (q === "cri-tipo") { a.cristal_propio = v !== "igual"; a.cristal = v && v !== "igual" ? leerCristal(null, q, v) : null; return true; }
       if (q.startsWith("cri-")) { a.cristal = leerCristal(a.cristal, q, v); return true; }
