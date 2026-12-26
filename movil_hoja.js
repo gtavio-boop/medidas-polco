@@ -1,0 +1,212 @@
+// Sacado de web/index.html (programa del ordenador) por taller.hoja_js(): no cambiar aquí.
+const hojaTaller = (() => {
+let resultado = null, obra = null;
+const eur = () => "";
+const m2t = n => (+n || 0).toLocaleString("es-ES", {maximumFractionDigits: 3});  // «2,28 m²» con coma (06-12-2026)
+const medidasDib = v => ({...v.medidas, ...(v.hueco ? {forma: "descuadrado", AI: v.hueco.alto_izq, AD: v.hueco.alto_der, BA: v.hueco.ancho_arriba, BB: v.hueco.ancho_abajo} : {}), bisagras: v.bisagras, manecilla: v.manecilla, abre: v.abre, apertura: v.apertura_clave || v.apertura, tapajuntas: v.tapajuntas, enmarcado: v.enmarcado, marco: v.marco, hoja: v.hoja, hoja_inc: v.hoja_junquillo_incorporado, fijo_lado: v.fijo_lado, marco_inferior: v.marco_inferior});
+const anexosDe = r => (r.anexos || []).map(a => ({tipo: a.tipo, m: {...a.medidas, bisagras: a.bisagras, manecilla: a.manecilla, abre: a.abre, apertura: a.apertura_clave || a.apertura, marco: a.marco, fijo_lado: a.fijo_lado, marco_inferior: a.marco_inferior}, donde: a.donde, junto: a.junto, alinear: a.alinear}));
+const sinCristal = v => (!v.cristal.descripcion && SIN_CRISTAL_CLASES.includes(v.tipo.clase)) ||
+  (!v.cristales.length && (v.notas_cristal || []).some(n => n.startsWith("Sin cristal")));
+const SIN_CRISTAL_CLASES = ["precerco", "remate", "reja", "persiana", "mosquitero", "enmarcado", "herrajes", "celosía", "soporte"];  // no llevan cristal
+const esSuelto = t => ["cristal", "herrajes"].includes(t?.clase);
+const textoReticula = v => v.reticula?.ancho && (v.reticula.horizontales || v.reticula.verticales) ?
+  ` con retícula de ${v.reticula.ancho} mm${v.reticula.color ? " " + v.reticula.color : ""} (${v.reticula.horizontales || 0} horizontales y ${v.reticula.verticales || 0} verticales)` : "";
+const LADO = {derecha:"a la derecha", izquierda:"a la izquierda", arriba:"encima", abajo:"debajo"};
+function textoCristal(r) {
+  if (!r.cristales.length) return `${m2t(r.m2)} m²`;
+  return r.cristales.map(p => `${p.uds} × ${mm(p.ancho)} × ${altoCristal(p)}`).join(" + ") + ` = ${m2t(r.m2)} m² por unidad`;
+}
+function tablaHerrajes(r, conPrecio) {
+  if (!r.accesorios.length) return "";
+  return "<table style='margin-top:8px'><tr><th>Código</th><th>Herraje / goma</th><th class=n>Cantidad</th>" +
+    (conPrecio ? "<th class=n>Precio</th><th class=n>Importe</th>" : "") + "<th class=gris></th></tr>" +
+    r.accesorios.map((a, i) => `<tr data-k="herraje:${i}"><td>${esc(a.codigo)}</td><td>${esc(a.descripcion)}</td>` +
+      `<td class=n>${mm(a.total_cantidad)} ${esc(a.unidad)}</td>` +
+      (conPrecio ? `<td class=n>${a.precio ? eur(a.precio) : "sin precio"}</td><td class=n>${eur(a.importe)}</td>` : "") +
+      `<td class=gris>${a.auto ? (a.origen || (r.tipo?.calculado ? "OPERA" : "PDF")) : "a mano"}${a.nota ? " · " + esc(a.nota) : ""}</td></tr>`).join("") + "</table>";
+}
+// Medidas del cristal en una tabla propia en la hoja de trabajo (Valentín, 06-12-2026: «no veo las medidas del cristal»)
+function tablaCristales(v) {
+  if (!v.cristales?.length) return "";
+  return `<table style="margin-top:8px"><tr><th>Cristal</th><th class=n>Ancho mm</th><th class=n>Alto mm</th><th class=n>Uds</th><th class=gris>Dónde</th></tr>` +
+    v.cristales.map((p, i) => `<tr data-k="cristal:${i}"><td>${esc(v.cristal.descripcion || "— sin elegir —")}</td><td class=n><b style="font-size:15px">${mm(p.ancho)}</b></td>` +
+      `<td class=n><b style="font-size:15px">${altoCristal(p)}</b>${p.alto2 ? `<br><span class=gris>izq. / der.</span>` : ""}</td><td class=n><b>${p.uds * v.cantidad}</b></td>` +
+      `<td class=gris>${esc(p.donde && p.donde !== "hojas" ? p.donde : "")}</td></tr>` +
+      (p.explica ? `<tr><td colspan=5>${explica(p.explica)}</td></tr>` : "")).join("") +
+    `<tr><td colspan=5 class=gris>Medidas del cristal ya con la holgura (${mm(v.cristales[0].holgura)} mm por lado) · ${m2t(v.m2)} m² por unidad</td></tr></table>`;
+}
+// De dónde sale cada medida, debajo de la pieza (Valentín, 10-12-2026: «desarróllame más las fórmulas, A-38
+// de dónde sale el 38»; «pues así con todo»): en el editor y en la hoja de trabajo
+const explica = t => t ? `<div class=explica>↳ ${esc(t)}</div>` : "";
+function tablaCortes(r) {
+  if (!r.cortes.length && esSuelto(r.tipo)) return "";  // cristal y herrajes sueltos: sin perfiles
+  return "<table><tr><th>Perfil</th><th>Pieza</th><th class=n>Medida mm</th><th class=n>Uds</th><th>Corte</th><th class=gris>Fórmula</th></tr>" +
+    r.cortes.map((c, i) => `<tr data-k="corte:${i}"><td><b>${esc(c.perfil)}</b></td><td>${esc(c.nombre)}${c.nota ? ` <span class=gris>(${esc(c.nota)})</span>` : ""}${explica(c.explica)}</td>` +
+      `<td class=n><b>${mm(c.medida)}</b></td><td class=n>${c.uds}</td><td>${c.angulo}</td><td class=gris>${esc(c.formula)}</td></tr>`).join("") + "</table>";
+}
+
+// Lo que hay que verificar en el taller (26-12-2026, verificaciones.py), en la hoja de trabajo de cada uno
+const fechaVerif = t => { const [f, h] = String(t || "").split("T"); return f ? `${f.split("-").reverse().join("/")} ${(h || "").slice(0, 5)}` : ""; };
+const resultadoVerif = e => (e.vale ? "las medidas valen" : "las medidas de la hoja <b>no valen</b>" +
+  (e.buenas?.length ? `. Buenas: ` + e.buenas.map(b => `${esc(b.que)}: <s>${esc(b.antes)}</s> → <b>${esc(b.ahora)}</b>`).join(" · ") : "")) + (e.nota ? `. «${esc(e.nota)}»` : "");
+const textoVerif = e => e ? `<b>✔ VERIFICADO Y HECHO</b> por <b>${esc(e.quien)}</b> (${fechaVerif(e.cuando)}): ${resultadoVerif(e)}`
+  : `<b>⚠️ HAY QUE VERIFICAR ANTES DE CORTAR.</b>`;
+function avisoVerificar(v) {
+  const x = v.verificar; if (!x) return "";
+  return `<div data-aviso-verif style="border:3px solid ${x.estado ? "#1f8a5b" : "#c00"};padding:6px 10px;margin:8px 0;border-radius:6px">${textoVerif(x.estado)}` +
+    (x.estado ? "" : `<ul style="margin:4px 0 4px 18px;padding:0">${x.textos.map(t => `<li>${esc(t)}</li>`).join("")}</ul>Cuando esté verificado y hecho, apúntalo en POLCO con las medidas buenas.`) + `</div>`;
+}
+const avisosFuertes = v => (v.avisos || []).filter(a => /^Techo (sin cristal|con «)|^Techo: cada cristal|^Hueco muy descuadrado|^(Pieza \d+: )?(Barandilla de cristal) por encima/.test(a));
+function medidasTexto(v) {
+  const tr = v.tipo?.clase === "fijo" && !v.anexos?.length ? travFijo(v.medidas) : null;
+  const txt = medidasTexto0(v);
+  return tr && (tr.nv || tr.nh) ? txt + ` <span class=gris>· ${tr.nv} travesaño${tr.nv === 1 ? "" : "s"} vertical${tr.nv === 1 ? "" : "es"} y ${tr.nh} horizontal${tr.nh === 1 ? "" : "es"}: ${(tr.nv + 1) * (tr.nh + 1)} cristales</span>` : txt;
+}
+function medidasTexto0(v) {
+  if (v.tipo?.clase === "herrajes") { const n = (v.accesorios || []).length; return n ? `${n} herraje${n > 1 ? "s" : ""}` : "sin herrajes todavía"; }
+  const m = v.medidas;
+  if (v.anexos?.length) { const c = colocar(v.tipo, m, anexosDe(v)); return `${mm(c.ancho)} × ${mm(c.alto)} <span class=gris>(todo junto)</span>`; }
+  // techo: «frente × salida» (simulación de techos, 06-12-2026: «4000 × 3000» no decía cuál era cuál)
+  if (v.tipo?.clase === "techo") return `frente ${mm(m.B)} × salida ${mm(m.A)}`;
+  if (v.tipo?.clase === "fachada") { const [nc, nf] = cuadrosFachada(m); return `${mm(m.B)} × ${mm(m.A)} <span class=gris>· ${nc} × ${nf} cristales</span>`; }
+  if (esInclinado(v.tipo, m)) return `${mm(m.B)} × ${mm(m.A)} / ${mm(m.A2)} <span class=gris>(alto a la izquierda / a la derecha, arriba inclinado)</span>`;
+  const h = v.hueco;  // hueco fuera de escuadra (16-12-2026)
+  return `${mm(m.B + m.B1)} × ${mm(m.A + m.A1)}` + (m.A1 ? ` <span class=gris>(fijo ${mm(m.A1)})</span>` : "") +
+    (h ? ` <span class=gris>(hueco fuera de escuadra: ancho ${mm(h.ancho_arriba)} arriba y ${mm(h.ancho_abajo)} abajo, alto ${mm(h.alto_izq)} a la izquierda y ${mm(h.alto_der)} a la derecha; hecho a la menor)</span>` : "");
+}
+
+function paraCliente(desc) {
+  const interna = /\bA y B\b|^A1$|mitad del ancho|calculad|^marco de\b|^marcos guía|^\d{4}[A-Z]?$/i;
+  // el monobloque es solo el marco con las guías: la persiana no va en su precio (23-12-2026)
+  return String(desc || "").replace("con monobloque de persiana", "con marco preparado para persiana").replace(/\s*\(([^()]*)\)/g, (todo, dentro) => {
+    const quedan = dentro.split(/[;,]/).map(x => x.trim()).filter(x => x && !interna.test(x));
+    return quedan.length ? ` (${quedan.join(", ")})` : "";
+  }).trim();
+}
+const sistemaCliente = tipo => `Sistema Alucan, serie ${esc(tipo.serie)}` +
+  (tipo.titulo && !/calculad|libro/i.test(tipo.titulo) ? ` (${esc(tipo.titulo)})` : "");
+// Las piezas añadidas, una línea cada una (presupuesto y hoja de trabajo)
+function textoPiezas(v, taller) {
+  if (!v.anexos?.length) return "";
+  const m0 = v.medidas;
+  return `<div style="margin:4px 0">Pieza 1: ${taller ? esc(v.tipo.codigo) + " · " + esc(v.tipo.descripcion) : esc(paraCliente(v.tipo.descripcion))}, ${mm(m0.B + m0.B1)} × ${mm(m0.A + m0.A1)}${v.sentido ? ", " + esc(v.sentido) : ""}</div>` +
+    v.anexos.map((a, i) => `<div style="margin:4px 0">Pieza ${i + 2} (${LADO[a.donde] || ""} de la pieza ${a.junto + 1}): ` +
+      `${esc(taller ? a.tipo.descripcion : paraCliente(a.tipo.descripcion))}, serie ${esc(a.tipo.serie)}${taller ? ` (${esc(a.tipo.codigo)}${a.tipo.pagina ? ", pág. " + esc(a.tipo.pagina) : ", calculado"})` : ""}, ` +
+      `${esInclinado(a.tipo, a.medidas) ? `${mm(a.medidas.B)} × ${mm(a.medidas.A)} / ${mm(a.medidas.A2)} (arriba inclinado)` : `${mm(a.medidas.B + a.medidas.B1)} × ${mm(a.medidas.A + a.medidas.A1)}`}${a.apertura ? ", " + esc(a.apertura).toLowerCase() : ""}${a.sentido ? ", " + esc(a.sentido) : ""}` +
+      `${a.cristal_propio ? ", cristal: " + esc(a.cristal?.descripcion || "sin cristal") : ""}</div>`).join("");
+}
+function cabecera(titulo) {
+  const a = resultado.ajustes;
+  return `<div style="display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #1f4e79;padding-bottom:6px">` +
+    `<div style="display:flex;gap:16px;align-items:flex-end">` +
+    (titulo === "PRESUPUESTO"
+      ? `<img src="logo_polco_amarillo.png" alt="POLCO" style="height:90px">`
+      : `<img src="logo_polco_amarillo.png" alt="" style="height:42px">`) +
+    `<div><h2 style="margin:0">${esc(a.empresa)}</h2>` +
+    (titulo === "PRESUPUESTO" ? `<div style="font-size:11px;line-height:1.35;color:#444">${DATOS_EMPRESA}</div>` : "") +
+    `<div class=gris>${titulo}</div></div></div>` +
+    `<div style="text-align:right">Nº <b>${esc(obra.numero)}</b><br>Fecha ${esc(fechaES(obra.fecha))}</div></div>` +
+    `<p>Cliente: <b>${esc(titulo === "PRESUPUESTO" ? conTratamiento(obra.cliente?.nombre) : obra.cliente?.nombre)}</b>${obra.cliente?.nif ? " · NIF " + esc(obra.cliente.nif) : ""}` +
+    `${obra.cliente?.telefono ? " · Tel. " + esc(obra.cliente.telefono) : ""}` +
+    `${obra.cliente?.direccion ? "<br>Obra: " + esc(obra.cliente.direccion) : ""}</p>`;
+}
+const fechaES = f => f ? f.split("-").reverse().join("/") : "";
+// Tratamiento «D/Dª» delante del nombre del cliente (auditoría 18-12-2026, Valentín: fijo, solo al enseñarlo en el
+// presupuesto, la factura y el correo; sin desplegable ni campos nuevos). El nombre guardado, la búsqueda y la lista de
+// clientes no cambian. No se pone si ya trae tratamiento (D., Dª, Don, Sra.…) ni si es una empresa o una administración.
+const TRATADO = /^(d\/d[ªa]|d\.?ª|dña\.?|doña|don|d\.|sr\.?|sra\.?|sres\.?|srta\.?|señor|señora)(\s|$)/i;
+const EMPRESA = /(^C\.?\s?B\.?\s|\bS\.?\s?L\.?\s?U?\.?$|\bS\.?\s?A\.?\s?U?\.?$|\bC\.?\s?B\.?$|\bS\.?\s?C\.?\s?P?\.?$|\bS\.?\s?Coop\.?|\bsociedad\b|\bcomunidad\b|\bayuntamiento\b|\bcabildo\b|\bgobierno\b|\bconsejer[ií]a\b|\basociaci[oó]n\b|\bfundaci[oó]n\b|\bconstrucciones\b|\bpromociones\b|\binmobiliaria\b|\bhotel\b|\bcolegio\b|\bparroquia\b)/i;
+const conTratamiento = nombre => {
+  const n = String(nombre || "").trim();
+  return !n || TRATADO.test(n) || EMPRESA.test(n) ? n : "D/Dª " + n;
+};
+// Marca «PROVISIONAL» (revisión del 16-12-2026, Valentín: «Sí, con marca PROVISIONAL»). Al cliente, solo que no es el
+// precio definitivo; en la hoja de trabajo, la lista entera de lo que falta, para no fabricar lo que no está claro.
+const yTexto = l => l.length > 1 ? l.slice(0, -1).join(", ") + " y " + l[l.length - 1] : l.join("");
+function marcaProvisional(taller) {
+  const pend = resultado.pendientes || [];
+  if (!pend.length) return "";
+  return `<div style="border:3px solid #c00;color:#c00;padding:8px 12px;margin:8px 0 12px;border-radius:6px">` +
+    `<div style="font-size:22px;font-weight:bold;letter-spacing:2px">PROVISIONAL</div>` +
+    (taller ? `<div style="color:#222">No fabricar lo que dependa de esto hasta verificarlo o resolverlo:<ul style="margin:4px 0 0 18px;padding:0">` +
+        pend.map(p => `<li>${p.trabajo ? `V${p.trabajo}: ` : ""}${esc(p.texto)}</li>`).join("") + `</ul></div>`
+      : `<div style="color:#222">Presupuesto pendiente de confirmar ${yTexto([...new Set(pend.map(p => ({precio: "algunos precios", cristal: "algún cristal", barra: "algunas medidas", medida: "algunas medidas", apertura: "algunos perfiles", marco: "algunos perfiles", hoja: "algunos perfiles", tipo: "algunas medidas", materiales: "algunos materiales", rodamiento: "algunos herrajes", peso: "el peso de las hojas", limite: "el tamaño o el peso de las hojas", color: "algunos colores", refuerzo: "algunos refuerzos"})[p.clase] || "algunas medidas"))])}. No es el precio definitivo.</div>`) +
+    `</div>`;
+}
+// La hoja de trabajo entera (con «resultado» y «obra»). El móvil del taller usa este mismo código (25-12-2026, taller.py)
+function hojaHTML() {
+  const vs = resultado.ventanas;
+  return cabecera("HOJA DE TRABAJO (taller)") + marcaProvisional(true) +
+    vs.map(v => `<div class="bloque partible" data-v="${v.n}"><div class=cabeza-trabajo><h3 style="margin:0 0 6px">V${v.n}. ${esc(v.tipo.codigo)} · ${esc(v.tipo.descripcion)}${(v.anexos || []).map(a => " + " + esc(a.tipo.codigo)).join("")} ` +
+      `<span class=gris>× ${v.cantidad}${v.ubicacion ? " · " + esc(v.ubicacion) : ""}</span></h3>` +
+      `<div style="display:flex;gap:14px"><div>${dibujoVistas(v.tipo, medidasDib(v), 220, anexosDe(v))}</div><div style="flex:1">` +
+      `Serie <b>${esc(v.tipo.serie)}</b> (${esc(v.tipo.titulo)}${v.tipo.pagina ? `, pág. ${esc(v.tipo.pagina)} del despiece` : ""})<br>` +
+      (v.tipo.clase === "herrajes" ? `<b>${medidasTexto(v)}</b>` : v.tipo.clase === "cristal" ? `Medidas del cristal: <b>${medidasTexto(v)}</b> mm` :
+        `Medidas: <b>${medidasTexto(v)}</b> mm · Color: <b>${esc(v.color)}</b>`) + textoPiezas(v, true) +
+      (v.apertura ? ` · Apertura: <b>${esc(v.apertura)}</b>` : "") + (v.sentido ? ` · Sentido: <b>${esc(v.sentido)}</b>` : "") + (v.tapajuntas ? ` · Tapajuntas: <b>${esc(v.tapajuntas.texto)}</b>${v.tapajuntas.taller ? ` (<b>${esc(v.tapajuntas.taller)}</b>)` : ""}` : "") + (v.enmarcado ? ` · Enmarcado: <b>${esc(v.enmarcado.texto)}</b>` : "") + "<br>" +
+      // sin «Cristal: sin cristal», «0 m²» ni el aviso en lo que no lleva cristal (simulación de mosquiteras, 06-12-2026)
+      (sinCristal(v) ? "" :
+      `Cristal${v.anexos?.some(a => a.cristal_propio) ? " de la pieza 1" : ""}: <b>${esc(v.cristal.descripcion || "sin cristal")}</b>${esc(textoReticula(v))}<br>` +
+      (v.cristales.length ? "Medidas del cristal (ancho × alto, con holgura): " + v.cristales.map(p =>
+        `<b>${p.uds * v.cantidad} uds de ${mm(p.ancho)} × ${altoCristal(p)}</b>${p.alto2 ? " (inclinado)" : ""}${p.donde && p.donde !== "hojas" ? " (" + esc(p.donde) + ")" : ""}`).join(" + ") +
+        ` <span class=gris>(holgura ${mm(v.cristales[0].holgura)} mm por lado) · ${m2t(v.m2)} m² por unidad</span>` : `${m2t(v.m2)} m²`) +
+      v.notas_cristal.map(n => `<div class=aviso>${esc(n)}</div>`).join("")) +
+      avisosFuertes(v).map(a => `<div class="aviso error">⚠️ ${esc(a)}</div>`).join("") +
+      (v.limites?.validado ? `<div class=aviso>Validación técnica del tamaño y el peso de la hoja: <b>${esc(v.limites.quien)}</b></div>` : "") +
+      `</div></div></div>${avisoVerificar(v)}${tablaCortes(v)}${tablaCristales(v)}${tablaHerrajes(v, false)}</div>`).join("") +
+    (resultado.lineas.length ? `<div class=bloque><h3 style="margin:0 0 6px">Otros conceptos</h3>` +
+      resultado.lineas.map(l => `<div>• ${esc(l.descripcion)}${l.cantidad !== 1 ? ` <span class=gris>× ${String(l.cantidad).replace(".", ",")}</span>` : ""}</div>`).join("") + `</div>` : "") +
+    `<div class="bloque corte-opt" style="page-break-before:always"><h3 style="margin:0">Corte optimizado</h3>` +
+    // la hoja del corte se separa de la primera: lleva su propia marca (23-12-2026)
+    ((resultado.pendientes || []).length ? `<div style="border:3px solid #c00;color:#c00;padding:4px 12px;margin:6px 0;border-radius:6px"><b style="letter-spacing:2px">PROVISIONAL</b> <span style="color:#222">No cortar lo que dependa de la lista de pendientes de la primera página.</span></div>` : "") +
+    vs.filter(v => v.verificar?.estado && !v.verificar.estado.vale).map(v =>
+      `<div class="aviso error">⚠️ <b>V${v.n}</b> tiene otras medidas buenas (están en su aviso). Este reparto de barras es el de <b>antes</b>.</div>`).join("") +
+    (resultado.barras_enteras?.lineas.length ? `<p><b>Se cobran en barras enteras:</b> ` + resultado.barras_enteras.lineas.map(l =>
+      `${esc(l.perfil)} ${esc(l.color)} (${l.barras} × ${mm(l.largo)} mm)`).join(", ") +
+      (resultado.barras_enteras.provisional ? ` <b style="color:#c00">(provisional: hay piezas que no caben en la barra)</b>` : "") + `</p>` : "") +
+    `<p class=gris>Disco ${resultado.ajustes.corte_disco} mm, despunte ${resultado.ajustes.despunte} mm por barra. Entre paréntesis, la ventana. ` +
+    `<span class=leyenda-corte><i class=c45></i>corte a 45°</span><span class=leyenda-corte><i></i>corte a 90°</span> ` +
+    `Las piezas a 45° van con los ingletes enfrentados: comparten el corte. Los cortes especiales (55,3°, 20,6°…) son lo que se gira ` +
+    `la tronzadora desde el corte recto (90° en la hoja = recto) y no comparten corte. El desperdicio cuenta solo lo que se tira (disco, despunte, ` +
+    `triángulos de los ingletes sueltos y sobras demasiado cortas); los retales aprovechables no cuentan.</p>` +
+    resultado.optimizado.map(g => `<div style="margin:10px 0;page-break-inside:avoid"><b>${esc(g.perfil)}</b> ${esc(g.nombre)} · ${esc(g.color)} · ` +
+      `${g.barras.length} barra${g.barras.length > 1 ? "s" : ""} de ${mm(g.largo)} mm · desperdicio ${mm(g.desperdicio_pct)} %` +
+      g.avisos.map(a => `<div class="aviso error">${esc(a)}</div>`).join("") +
+      (g.pendientes?.length ? `<div class="aviso error"><b>Pendientes (fuera del corte):</b> ` +
+        g.pendientes.map(p => `${mm(p.medida)} (${esc(p.ref)})`).join(", ") + `</div>` : "") +
+      g.barras.map((b, i) => `<div class=barra title="Barra ${i + 1}">` + b.piezas.map((p, j) =>
+        `<span${p.izq !== 90 || p.der !== 90 ? " class=c45d" : ""} style="${estiloPiezaBarra(p, j, g)}" ` +
+        `title="${mm(p.medida)} mm · corte a ${esc(angBarra(p))}${p.comparte ? " · comparte el corte a 45° con la de antes" : ""} · ${esc(p.ref)}">${mm(p.medida)} (${esc(p.ref)})</span>`).join("") +
+        `<span class=sobra style="width:${100 * b.sobra / g.largo}%">${b.sobra >= 150 ? "sobra " + mm(b.sobra) : ""}</span></div>` +
+        `<div class=gris>Barra ${i + 1}: ${b.piezas.map(p => mm(p.medida) + (p.angulo && p.angulo !== "90°" ? " ⟋" + angBarra(p) : "")).join(" + ")}` +
+        `${b.compartidos ? ` · ${b.compartidos} corte${b.compartidos > 1 ? "s" : ""} a 45° compartido${b.compartidos > 1 ? "s" : ""} (ahorra${b.compartidos > 1 ? "n" : ""} ${mm(b.ahorro)} mm)` : ""}` +
+        ` · sobra ${mm(b.sobra)} mm${b.aprovechable ? " (retal aprovechable)" : ""}</div>`).join("") +
+      `</div>`).join("") + "</div>" +
+    `<p class=gris>Fórmulas de corte del PDF «Despieces Series Alucan» (salvo lo que el libro no trae: precercos, techos, barandillas…, calculado por el programa). Ángulos de corte orientativos.</p>`;
+}
+
+// Pieza en la barra del corte optimizado (15-12-2026, Valentín: tapajuntas laterales a 45° arriba y recto abajo,
+// ingletes enfrentados que comparten el corte). Una sí y otra no con la cara larga arriba; el triángulo de cada 45° mide
+// lo que el ancho del perfil en la barra, y la que comparte corte se monta sobre la de antes ese mismo ancho.
+// Ángulos de la pieza en el orden en que va en la barra (izquierda/derecha): si va dada la vuelta, al revés (caso 6)
+const angBarra = p => p.al_reves && String(p.angulo || "").includes("/") ? p.angulo.split("/").reverse().join("/") : (p.angulo || "90°");
+function estiloPiezaBarra(p, j, g) {
+  const ancho = `width:${100 * p.medida / g.largo}%`;
+  const izq = p.izq ?? (p.angulo === "45°" ? 45 : 90), der = p.der ?? (p.angulo === "45°" ? 45 : 90);
+  // 90 = recto, 45 = inglete y los especiales (55,3, 20,6…) con su inclinación (revisión del 16-12-2026, caso 6)
+  const tg = x => x === 90 ? 0 : Math.tan(x * Math.PI / 180);
+  if (!tg(izq) && !tg(der)) return ancho;
+  const d0 = 100 * (g.ancho_inglete || g.largo * 0.004) / p.medida;  // sin ancho conocido, un triángulo pequeño
+  const a = Math.min(45, d0 * tg(izq)), b = 100 - Math.min(45, d0 * tg(der));
+  const forma = j % 2 === 0 ? `polygon(0 0, 100% 0, ${b}% 100%, ${a}% 100%)`   // cara larga arriba
+                            : `polygon(${a}% 0, ${b}% 0, 100% 100%, 0 100%)`;  // cara larga abajo
+  const monta = p.comparte && g.ancho_inglete ? `;margin-left:calc(-${100 * g.ancho_inglete / g.largo}%)` : "";
+  return `${ancho};clip-path:${forma};-webkit-clip-path:${forma}${monta}`;
+}
+
+return p => {
+  resultado = p.resultado; obra = p.obra;
+  resultado.ventanas.forEach(v => v.accesorios.forEach(a => { a.total_cantidad = a.cuantos; }));
+  return hojaHTML();
+};
+})();

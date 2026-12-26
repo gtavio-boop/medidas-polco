@@ -44,6 +44,12 @@ const infoDibujo = t => (t && (t.dibujo || tipoActualDe(t)?.dibujo)) || {};
 // la izquierda o a la derecha en AL67RPT-HO1F y AL19RPT-C1F»): «der» por defecto (y en los presupuestos de antes, sin dato)
 const conFijoLado = t => !!infoDibujo(t).fijo_lateral;
 const fijoIzq = m => m?.fijo_lado === "izq";
+// Marco inferior de las puertas (23-12-2026, Valentín: «que se pueda poner elegir un marco inferior en la puerta»): lo que
+// deja cada tipo lo da calculo.marcos_inferiores; sin elegir nada, sin marco abajo, como siempre.
+const marcosInf = t => t?.marcos_inferiores || [];
+const opcionesMarcoInf = (t, x) => [["", "no, sin marco abajo"], ...marcosInf(t).map(q => [q.codigo, q.texto])]
+  .map(([v, n]) => `<option value="${v}"${v === (x?.marco_inferior || "") ? " selected" : ""}>${n}</option>`).join("");
+const ponerMarcoInf = (x, v) => { if (v) x.marco_inferior = v; else delete x.marco_inferior; };
 // Al pasar el fijo al otro lado, la pieza se da la vuelta entera: las bisagras de la hoja también cambian de lado
 // (la manilla sigue junto al fijo). Lo usan el editor y el móvil al pulsar el fijo o cambiar el desplegable.
 function cambiarFijoLado(t, x, lado) {
@@ -134,9 +140,32 @@ function ventanaSVG(tipo, m, x0, y0, k, o) {
     return s;
   }
   if (tipo.clase === "barandilla") {  // barandilla (05-12-2026): patas cada 1,25 m como mucho, pasamano, guías y barrotes o cristal
-    const cod = tipo.codigo.slice(-2), B = +m.B || 0;
-    if (/^B[789]$/.test(cod)) {  // ALB5 Glass (22-12-2026): sin patas, cristales de 2 m como mucho con 1 cm entre ellos y el perfil abajo
-      const n = Math.max(1, Math.ceil(B / 2000 - 1e-9)), sep = Math.max(1.5, 10 * k), aw = (w - (n - 1) * sep) / n, ph = Math.max(4, 120 * k);
+    const cod = tipo.codigo.split("-").pop(), B = +m.B || 0;
+    if (cod === "B13") {  // balcón francés (25-12-2026): un cristal entre dos perfiles de pie, uno a cada lado
+      const p = Math.max(4, 44 * k);
+      return `<rect x="${x0 + p / 2}" y="${y0}" width="${Math.max(0, w - p)}" height="${h}" fill="#dfeef5" fill-opacity=".5" stroke="${o.hoja}"/>` +
+        `<line x1="${x0 + w * 0.35}" y1="${y0 + h * 0.65}" x2="${x0 + w * 0.6}" y2="${y0 + h * 0.3}" stroke="${o.hoja}" stroke-opacity=".45"/>` +
+        [x0, x0 + w - p].map(x => `<rect x="${x}" y="${y0}" width="${p}" height="${h}" fill="${o.col}" fill-opacity=".6" stroke="${o.col}"/>`).join("");
+    }
+    if (cod === "B14" || cod === "B15") {  // ALB5 Classic (25-12-2026): pilares metidos en los extremos y pasamanos por encima; barrotes o cristal
+      const vid = cod === "B15", ext = vid ? 75 : 50, T2 = Math.max(1, Math.ceil((B - 2 * ext) / (vid ? 1100 : 1200) - 1e-9)), pt = Math.max(2, 40 * k), ph = Math.max(3, 40 * k);
+      const px = i => x0 + (ext + (B - 2 * ext) * i / T2) * k, tp = Math.max(2, 25 * k), yv = y0 + ph + tp, ya = y0 + h - Math.max(3, 90 * k);
+      s = "";
+      if (vid) {
+        const nv = Math.max(1, Math.ceil(B / 1250 - 1e-9)), sv = Math.max(1.5, 10 * k), av = (w - (nv - 1) * sv) / nv;
+        for (let i = 0; i < nv; i++) { const x = x0 + i * (av + sv);
+          s += `<rect x="${x}" y="${yv}" width="${av}" height="${Math.max(0, ya - yv)}" fill="#dfeef5" fill-opacity=".5" stroke="${o.hoja}"/>` +
+               `<line x1="${x + av * 0.35}" y1="${yv + (ya - yv) * 0.65}" x2="${x + av * 0.6}" y2="${yv + (ya - yv) * 0.3}" stroke="${o.hoja}" stroke-opacity=".45"/>`; }
+      } else for (let i = 0; i < T2; i++) {
+        const nb = Math.max(1, Math.ceil((B - 2 * ext) / T2 / 120 - 1e-9) - 1), bw = Math.max(1.2, 20 * k);
+        for (let j = 1; j <= nb; j++) s += `<rect x="${px(i) + (px(i + 1) - px(i)) * j / (nb + 1) - bw / 2}" y="${yv}" width="${bw}" height="${Math.max(0, ya - yv)}" fill="${o.hoja}" fill-opacity=".5"/>`;
+      }
+      s += `<rect x="${x0}" y="${ya}" width="${w}" height="${tp}" fill="${o.fondo}" stroke="${o.col}"/>`;
+      for (let i = 0; i <= T2; i++) s += `<rect x="${px(i) - pt / 2}" y="${y0 + ph}" width="${pt}" height="${Math.max(0, h - ph)}" fill="${o.col}" fill-opacity=".5" stroke="${o.col}"/>`;
+      return s + `<rect x="${x0}" y="${y0}" width="${w}" height="${ph + tp}" fill="${o.col}" fill-opacity=".35" stroke="${o.col}"/>`;
+    }
+    if (/^B([789]|1[012])$/.test(cod)) {  // ALB5 Glass (22-12-2026): sin patas, cristales de 2 m como mucho con 1 cm entre ellos y el perfil abajo
+      const n = Math.max(1, Math.ceil(B / 2000 - 1e-9)), sep = Math.max(1.5, 10 * k), aw = (w - (n - 1) * sep) / n, ph = Math.max(4, (cod === "B10" ? 80 : 120) * k);
       s = "";
       for (let i = 0; i < n; i++) {
         const x = x0 + i * (aw + sep);
@@ -239,6 +268,52 @@ function ventanaSVG(tipo, m, x0, y0, k, o) {
     const corto = /^R[13]$/.test(suf) ? "forro" : /^R/.test(suf) ? "ángulo" : /^PM/.test(suf) ? "premarco" : "precerco";
     if (o.textos && w > 6 * corto.length + 2 * g) s += `<text x="${x0 + w / 2}" y="${y0 + h / 2 + 4}" text-anchor="middle" fill="#666">${corto}</text>`;
     return s;
+  }
+  if (tipo.clase === "celosía") {  // celosías de lamas (25-12-2026): L1 lamas CH en su marco de tubo; L2 lamas tubulares y sus soportes de atrás
+    const tub = /-L2$/.test(tipo.codigo), A = +m.A || 0, B = +m.B || 0;
+    s = "";
+    if (tub) {
+      const nm = Math.max(1, Math.ceil(B / 1400 - 1e-9)), g = Math.max(2, 30 * k), paso = Math.max(3, 50 * k), al = paso * 0.5;
+      for (let i = 0; i <= nm; i++) s += `<rect x="${x0 + (w - g) * i / nm}" y="${y0}" width="${g}" height="${h}" fill="${o.col}" fill-opacity=".45" stroke="${o.col}"/>`;
+      for (let y = y0 + paso - al; y < y0 + h; y += paso) s += `<rect x="${x0}" y="${y}" width="${w}" height="${Math.min(al, y0 + h - y)}" fill="${o.fondo}" stroke="${o.hoja}" stroke-width=".7"/>`;
+      return s;
+    }
+    const g = Math.max(2, 40 * k), n = Math.max(1, Math.ceil((A - 266) / 170 - 1e-9) + 1), paso = (A - 266) / Math.max(1, n - 1);
+    for (let i = 0; i < n; i++) {
+      const yc = y0 + (n > 1 ? 133 + i * paso : A / 2) * k, al = Math.max(2, 120 * k);
+      s += `<rect x="${x0 + g}" y="${yc - al / 2}" width="${Math.max(0, w - 2 * g)}" height="${al}" fill="${o.hoja}" fill-opacity=".25" stroke="${o.hoja}"/>`;
+    }
+    return s + `<path d="M${x0 + g / 2} ${y0 + g / 2}H${x0 + w - g / 2}V${y0 + h - g / 2}H${x0 + g / 2}Z" fill="none" stroke="${o.col}" stroke-width="${g}" stroke-opacity=".55"/>`;
+  }
+  if (tipo.clase === "fachada") {  // muro cortina AL-30 (25-12-2026): montantes de arriba abajo y travesaños entre ellos
+    const [nc, nf] = cuadrosFachada(m), v = Math.max(2, 60 * k), cw = (w - v) / nc, ch = (h - v) / nf;
+    s = "";
+    for (let i = 0; i < nc; i++) for (let j = 0; j < nf; j++) {
+      const x = x0 + v + i * cw, y = y0 + v + j * ch, aw = Math.max(0, cw - v), ah = Math.max(0, ch - v);
+      s += `<rect x="${x}" y="${y}" width="${aw}" height="${ah}" fill="#dfeef5" fill-opacity=".5" stroke="${o.hoja}"/>` +
+           `<line x1="${x + aw * 0.3}" y1="${y + ah * 0.62}" x2="${x + aw * 0.62}" y2="${y + ah * 0.3}" stroke="${o.hoja}" stroke-opacity=".45"/>`;
+    }
+    for (let i = 0; i < nc; i++) for (let j = 0; j <= nf; j++) s += `<rect x="${x0 + v + i * cw}" y="${y0 + j * ch}" width="${Math.max(0, cw - v)}" height="${v}" fill="${o.col}" fill-opacity=".3" stroke="${o.col}" stroke-width=".7"/>`;
+    for (let i = 0; i <= nc; i++) s += `<rect x="${x0 + i * cw}" y="${y0}" width="${v}" height="${h}" fill="${o.col}" fill-opacity=".5" stroke="${o.col}" stroke-width=".7"/>`;
+    return s;
+  }
+  if (tipo.clase === "soporte") {  // soportes solares (25-12-2026), vistos desde arriba: vigas o carriles a lo ancho y traviesas o bastidores
+    const cub = /-SP2$/.test(tipo.codigo), n = cub ? 5 : 8, nv = cub ? 2 : 4, a = Math.max(2, (cub ? 80 : 68) * k), b = Math.max(2, 70 * k);
+    const barra = (x, y, an, al, op) => `<rect x="${x}" y="${y}" width="${an}" height="${al}" fill="${o.col}" fill-opacity="${op}" stroke="${o.col}" stroke-width=".7"/>`;
+    s = "";
+    for (let i = 0; i < nv; i++) s += barra(x0, y0 + (h - b) * i / (nv - 1), w, b, .3);
+    for (let i = 0; i < n; i++) s += barra(x0 + (w - a) * i / (n - 1), y0, a, h, .55);
+    if (cub) for (let i = 0; i < 3; i++) s += `<rect x="${x0 + 45 * k + i * 1005 * k}" y="${y0 + h * 0.05}" width="${997 * k}" height="${h * 0.9}" fill="#3b6ea5" fill-opacity=".25" stroke="${o.hoja}"/>`;
+    return s;
+  }
+  if (/^AL90-/.test(tipo.codigo)) {  // puerta enrollable AL-90 (25-12-2026): guías de 98 y lamas; el alto es el de la guía, sin cajón
+    const g = Math.max(3, 98 * k), paso = Math.max(3, ({PR1: 90, PR80: 80.3, PR100: 100.3})[tipo.codigo.split("-")[1]] * k || 90 * k), zo = Math.max(3, 100 * k);
+    let t = "";
+    for (let y = y0 + h - zo; y > y0 + 1; y -= paso) t += `<line x1="${x0 + g}" y1="${y}" x2="${x0 + w - g}" y2="${y}"/>`;
+    return `<rect x="${x0 + g}" y="${y0}" width="${Math.max(0, w - 2 * g)}" height="${h}" fill="${o.fondo}" stroke="${o.hoja}"/>` +
+      `<g stroke="${o.hoja}" stroke-opacity=".5" stroke-width=".7">${t}</g>` +
+      `<rect x="${x0 + g}" y="${y0 + h - zo}" width="${Math.max(0, w - 2 * g)}" height="${zo}" fill="${o.hoja}" fill-opacity=".35"/>` +
+      [x0, x0 + w - g].map(x => `<rect x="${x}" y="${y0}" width="${g}" height="${h}" fill="${o.col}" fill-opacity=".45" stroke="${o.col}"/>`).join("");
   }
   if (tipo.clase === "persiana") {  // persiana enrollable (05-12-2026): cajón de 165 arriba, guías H25 a los lados y lamas de 40,5
     const cj = Math.min(h * 0.4, Math.max(4, 165 * k)), g = Math.max(2, 25 * k), paso = Math.max(3, 40.5 * k);
@@ -357,6 +432,11 @@ function ventanaSVG(tipo, m, x0, y0, k, o) {
       }
     }
   }
+  // Marco inferior (23-12-2026): una banda abajo; el umbral, más fina (16,5 mm)
+  if (tipo.clase === "puerta" && m.marco_inferior) {
+    const g = m.marco_inferior === "umbral" ? Math.max(2, 16.5 * k) : Math.max(3, Math.min(d, 40 * k));
+    s += `<rect x="${x0}" y="${y0 + h - g}" width="${w}" height="${g}" fill="${o.col}" fill-opacity=".45" stroke="${o.col}" data-marco-inferior="${esc(m.marco_inferior)}"/>`;
+  }
   // Hacia dónde abre (11-12-2026, Valentín: «y también en las puertas y ventanas si abre hacia el interior o hacia el
   // exterior»): igual que calculo.py, con la lista de Apertura manda «Apertura exterior»; si no, «Abre hacia»; el
   // tapaluz (contraventana) abre siempre hacia fuera. Las de vaivén abren a los dos lados.
@@ -448,6 +528,14 @@ function contornoTJ(piezas) {
   }
   return orden;
 }
+// Las puertas salen sin el tapajuntas de abajo (23-12-2026, Valentín: «quiero que por defecto las puertas salgan sin el
+// tapajunta inferior cuando le ponga tapajuntas»): números de los tramos de abajo que dan a una puerta. Una ventana pegada
+// que no llega al suelo conserva el suyo. Mientras no se toque ninguno a mano (tapajuntas.auto) se rehace al cambiar de
+// modelo o al pegar piezas, que cambian los números. Lo usa también el móvil.
+function tramosBajoPuerta(piezas) {
+  return contornoTJ(piezas).filter(t => t.lado === "abajo" && piezas.some(p => ["puerta", "vaivén"].includes(p.tipo?.clase) &&
+    Math.abs(p.y + p.h - t.c) < 1e-6 && Math.min(t.b, p.x + p.w) - Math.max(t.a, p.x) > 1e-6)).map(t => t.n);
+}
 // Trapecios del tapajuntas en mm (mismas coordenadas que colocar()); activo = lleva tapajuntas
 function tramosTJ(piezas, tj) {
   if (!tj.w) return [];
@@ -460,22 +548,27 @@ function tramosTJ(piezas, tj) {
     const P0 = hz ? [t.a, t.c] : [t.c, t.a], P1 = hz ? [t.b, t.c] : [t.c, t.b];
     const q = [P0, P1, [P1[0] + nx * w + dx * e[1] * w, P1[1] + ny * w + dy * e[1] * w],
                        [P0[0] + nx * w - dx * e[0] * w, P0[1] + ny * w - dy * e[0] * w]];
-    return {n: t.n, lado: t.lado, q, activo: act.has(t.n), largo: t.b - t.a, centro: [(P0[0] + P1[0]) / 2 + nx * w / 2, (P0[1] + P1[1]) / 2 + ny * w / 2]};
+    return {n: t.n, lado: t.lado, q, activo: act.has(t.n), ancho: w, largo: t.b - t.a, centro: [(P0[0] + P1[0]) / 2 + nx * w / 2, (P0[1] + P1[1]) / 2 + ny * w / 2]};
   });
 }
-// o: {fino, numeros, quitados (dibujar en discontinuo los que no llevan)}
+// o: {fino, quitados (dibujar en discontinuo los que no llevan)}
 function tapajuntasSVG(tramos, x0, y0, k, o = {}) {
   const est = `fill="#c9d3dc" stroke="#6b7c8c" stroke-width="${o.fino ? 0.6 : 1}"`;
   const pts = q => q.map(([x, y]) => `${x0 + x * k},${y0 + y * k}`).join(" ");
   let s = tramos.filter(t => t.activo).map(t => `<polygon points="${pts(t.q)}" ${est}/>`).join("");
   if (o.quitados) s += tramos.filter(t => !t.activo).map(t => `<polygon points="${pts(t.q)}" fill="none" stroke="#b0b8c0" stroke-dasharray="3 3"/>`).join("");
-  if (o.numeros) s += tramos.filter(t => t.activo || o.quitados).map(t => {
-    const cx = x0 + t.centro[0] * k, cy = y0 + t.centro[1] * k;
+  return s;
+}
+// Los números del tapajuntas, aparte: se ponen al final, encima de la ventana, y siempre por fuera del marco aunque el
+// tapajuntas salga estrecho (23-12-2026: el marco los tapaba a medias).
+function numerosTJSVG(tramos, x0, y0, k, o = {}) {
+  return tramos.filter(t => t.activo || o.quitados).map(t => {
+    const [nx, ny] = DIR_TJ[t.lado], mas = Math.max(0, 9 - t.ancho * k / 2);
+    const cx = x0 + t.centro[0] * k + nx * mas, cy = y0 + t.centro[1] * k + ny * mas;
     return `<g${o.quitados ? ` data-tj-n="${t.n}" style="cursor:pointer"><title>${t.activo ? "Quitar" : "Poner"} el tapajuntas ${t.n}</title>` : ">"}` +
            `<circle cx="${cx}" cy="${cy}" r="7.5" fill="${t.activo ? "#34495e" : "#fff"}" stroke="#34495e"/>` +
            `<text x="${cx}" y="${cy + 3.5}" text-anchor="middle" font-size="10" font-weight="700" fill="${t.activo ? "#fff" : "#34495e"}">${t.n}</text></g>`;
   }).join("");
-  return s;
 }
 // Enmarcado de tubo (05-12-2026): por fuera del contorno, como los tapajuntas, con la vista del tubo.
 // En el enmarcado solo (clase «enmarcado") A y B ya son la medida de fuera: lo dibuja ventanaSVG.
@@ -501,6 +594,8 @@ function cajaTJ(c, tramos) {
 // anexos: [{tipo (objeto), m (medidas), donde: derecha|izquierda|arriba|abajo, junto: nº de pieza (0 = la principal),
 // alinear: arriba|abajo (si va al lado) o izquierda|derecha (si va arriba o abajo)}] → rectángulos en mm.
 // Barandilla de escalera: lo que sube (D), que el dibujo añade al alto (11-12-2026)
+// Muro cortina: columnas y filas; a 0, cuadros de 1,5 × 3 m como mucho (la misma cuenta que calculo._calcular_una, 25-12-2026)
+const cuadrosFachada = m => [Math.floor(+m.N || 0) || Math.max(1, Math.ceil(((+m.B || 0) - 60) / 1500 - 1e-9)), Math.floor(+m.M || 0) || Math.max(1, Math.ceil(((+m.A || 0) - 60) / 3000 - 1e-9))];
 const esEscalera = t => t?.clase === "barandilla" && /-B4$/.test(t.codigo || "");
 // Desnivel en grados (11-12-2026, Valentín: «necesito poder poner el desnivel también en grados»): D = B · tan(grados)
 const gradosEscalera = (B, D) => +B > 0 ? Math.round(Math.atan2(+D || 0, +B) * 1800 / Math.PI) / 10 : 0;
@@ -559,7 +654,7 @@ function colocar(tipo, m, anexos = []) {
   return {piezas, ancho: Math.max(...piezas.map(p => p.x + p.w)), alto: Math.max(...piezas.map(p => p.y + p.h))};
 }
 // Marco con tapajuntas incorporado (18-12-2026, Valentín: «si elijo con tapajuntas, no debería de salir en el dibujo el
-// tapajuntas???»): 1314 (37 mm por punta), 1613 (30) y los que aún no tienen medida (0915, 2913, 2903R, 1613E, 6705R: se
+// tapajuntas???»): 1314 (37 mm por punta), 1613 y 2913 (30), 0915 (22,5) y los que aún no tienen medida (2903R, 1613E, 6705R: se
 // dibujan con 30, «medida por confirmar»). Se dibuja como el tapajuntas aparte (banda por fuera del marco, solo en la
 // vista desde dentro), en todos los lados menos abajo en las puertas. A × B siguen siendo el hueco.
 function marcoTJ(tipo, m) {
@@ -585,7 +680,7 @@ function tramosMarcoTJ(c) {
       const borde = s.lado === "arriba" ? p.y : s.lado === "abajo" ? p.y + p.h : s.lado === "izquierda" ? p.x : p.x + p.w;
       const [p0, p1] = hz ? [p.x, p.x + p.w] : [p.y, p.y + p.h], a = Math.max(s.a, p0), b = Math.min(s.b, p1);
       if (Math.abs(borde - s.c) > e || b - a <= e) continue;
-      const t = marcoTJ(p.tipo, p.m), sinAbajo = s.lado === "abajo" && ["puerta", "vaivén"].includes(p.tipo?.clase);
+      const t = marcoTJ(p.tipo, p.m), sinAbajo = s.lado === "abajo" && ["puerta", "vaivén"].includes(p.tipo?.clase) && p.m?.marco_inferior !== "entero";
       trozos.push({lado: s.lado, c: s.c, a, b, w: t && !sinAbajo ? t.w : 0, t});
     }
   }
@@ -614,15 +709,20 @@ function marcoTJSVG(mt, x0, y0, k, fino) {
   return mt.tramos.filter(t => t.activo).map(t => `<polygon points="${pts(t.q)}" ${est}/>`).join("");
 }
 // Dibujo con cotas. Con «puntos», un ＋ en cada lado de cada pieza para elegir dónde añadir otra.
-function dibujo(tipo, m, ancho = 340, anexos = [], puntos = false, vista = "") {
+function dibujo(tipo, m, ancho = 340, anexos = [], puntos = false, vista = "", margen = puntos ? 18 : 10) {
   if (!tipo || tipo.clase === "herrajes") return "";  // herrajes sueltos: sin dibujo
   const c = colocar(tipo, m, anexos), B = c.ancho, A = c.alto;
   if (B <= 0 || A <= 0 || c.piezas.some(p => p.w <= 0 || p.h <= 0)) return "";
   // El tapajuntas va solo por dentro: en la vista desde fuera no se dibuja (11-12-2026, Valentín: «el tapajuntas
   // solo lo lleva por dentro y solo se ve por dentro»). El enmarcado de tubo sí se ve por los dos lados.
-  const tramos = vista === "fuera" ? [] : tramosTJ(c.piezas, ladosTJ(m)), tramosE = tramosTJ(c.piezas, ladosEnm(m, tipo));
-  const mt = vista === "fuera" ? {tramos: [], info: null} : tramosMarcoTJ(c), mtAct = mt.tramos.filter(t => t.activo);
-  const cj = cajaTJ(c, tramos.filter(t => t.activo || m === actual).concat(tramosE.filter(t => t.activo), mtAct)), mar = puntos ? 18 : 10;
+  // Pero su sitio se guarda igual en las dos vistas, para que la ventana salga del mismo tamaño y a la misma altura
+  // (23-12-2026, Valentín: «haz que los dos dibujos salgan del mismo tamaño», «para todo»): `tramosV` y `mtV` son los de
+  // la vista desde dentro y con ellos se calculan la escala y los márgenes; `tramos` y `mt`, lo que se dibuja en esta.
+  const fuera = vista === "fuera", tramosV = tramosTJ(c.piezas, ladosTJ(m)), mtV = tramosMarcoTJ(c), mtVAct = mtV.tramos.filter(t => t.activo);
+  const tramos = fuera ? [] : tramosV, tramosE = tramosTJ(c.piezas, ladosEnm(m, tipo));
+  const mt = fuera ? {tramos: [], info: null} : mtV, mtAct = fuera ? [] : mtVAct;
+  const tramosN = tramosV.filter(t => t.activo || m === actual);
+  const cj = cajaTJ(c, tramosN.concat(tramosE.filter(t => t.activo), mtVAct)), mar = tramosN.length ? Math.max(margen, 18) : margen;
   // Hueco fuera de escuadra (16-12-2026): el hueco de verdad, detrás, en gris y discontinuo, con sus 4 medidas
   const hq = anexos.length ? null : huecoTorcido(m, B, A);
   if (hq) {
@@ -647,19 +747,19 @@ function dibujo(tipo, m, ancho = 340, anexos = [], puntos = false, vista = "") {
   // líneas de cota van de borde a borde por fuera y debajo pone «hueco: B × A». El tapajuntas aparte sale por fuera su
   // ancho menos lo que monta sobre el perfil (10 mm; grapa mínima 4, como calculo.solape_tj). Sin medida conocida, las
   // cotas siguen con el hueco y «tapajuntas: medida por confirmar».
-  const tjAct = tramos.filter(t => t.activo), pTJ = tjAct.length ? (DATOS?.tapajuntas || []).find(x => x.codigo === m.tapajuntas.perfil) : null;
+  const tjAct = tramosV.filter(t => t.activo), pTJ = tjAct.length ? (DATOS?.tapajuntas || []).find(x => x.codigo === m.tapajuntas.perfil) : null;
   const solTJ = pTJ && pTJ.grapa ? ({standard: 10, minima: 4}[m.tapajuntas.grapa || pTJ.grapa] ?? 10) : 10;
   const tjFuera = pTJ && pTJ.ancho > solTJ ? tramosTJ(c.piezas, {...ladosTJ(m), w: pTJ.ancho - solTJ}).filter(t => t.activo) : [];
-  const sinDato = (mtAct.length && mt.info && !mt.info.dato) || (tjAct.length && !tjFuera.length);
-  const conFuera = (mt.info?.dato ? mtAct : []).concat(tjFuera);
-  const ex = conFuera.length && !incl && !esEscalera(tipo) ? cajaTJ(c, conFuera) : null;
-  const notas = [];
-  if (ex) notas.push(`<tspan>hueco: <tspan font-weight="700">${mm(B)} × ${mm(A)}</tspan></tspan>`);
-  if (ex && mt.info?.distintos && mtAct.length) notas.push(`<tspan font-size="10">distinto ancho: ${mt.info.distintos.join(" mm, ")} mm (cota con el mayor)</tspan>`);
+  const sinDato = (mtVAct.length && mtV.info && !mtV.info.dato) || (tjAct.length && !tjFuera.length);
+  const conFuera = (mtV.info?.dato ? mtVAct : []).concat(tjFuera);
+  const exV = conFuera.length && !incl && !esEscalera(tipo) ? cajaTJ(c, conFuera) : null, ex = fuera ? null : exV;
+  const notas = [];  // las de la vista desde dentro; en la de fuera no se escriben, solo dejan el mismo sitio
+  if (exV) notas.push(`<tspan>hueco: <tspan font-weight="700">${mm(B)} × ${mm(A)}</tspan></tspan>`);
+  if (exV && mtV.info?.distintos && mtVAct.length) notas.push(`<tspan font-size="10">distinto ancho: ${mtV.info.distintos.join(" mm, ")} mm (cota con el mayor)</tspan>`);
   if (sinDato) notas.push(`tapajuntas: medida por confirmar`);
   const lmt = notas.length ? 16 + 14 * (notas.length - 1) : 0;
   const W = Bt * k + 60 + mar + mi, H = At * k + 45 + mar + (sube > 0 ? 32 : 0) + lmt + (parcB ? 30 : 0), dy = (cj.y2 - A) * k, dx = (cj.x2 - B) * k;
-  let s = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="font:11px sans-serif">` + enmarcadoSVG(tramosE, x0, y0, k) + marcoTJSVG(mt, x0, y0, k) + tapajuntasSVG(tramos, x0, y0, k, {numeros: true, quitados: m === actual});
+  let s = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="font:11px sans-serif">` + enmarcadoSVG(tramosE, x0, y0, k) + marcoTJSVG(mt, x0, y0, k) + tapajuntasSVG(tramos, x0, y0, k, {quitados: m === actual});
   if (hq) {
     const P = ([x, y]) => [x0 + x * k, y0 + y * k], [tl, tr, br, bl] = hq.p.map(P), mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     const gris = `fill="#666" font-size="10"`;
@@ -675,6 +775,7 @@ function dibujo(tipo, m, ancho = 340, anexos = [], puntos = false, vista = "") {
     if (varias) s += `<text x="${x0 + (p.x + p.w / 2) * k}" y="${y0 + (p.y + p.h) * k - 6}" text-anchor="middle" fill="#8a4b08" font-size="10">` +
                      `${i + 1} · ${mm(p.w)}×${mm(p.h)}</text>`;
   });
+  if (!puntos) s += numerosTJSVG(tramos, x0, y0, k, {quitados: m === actual});
   const [cx1, cx2] = ex ? [x0 + ex.x1 * k, x0 + ex.x2 * k] : [x0, x0 + w], [cy1, cy2] = ex ? [y0 + ex.y1 * k, y0 + ex.y2 * k] : [y0, y0 + h];
   s += `<line x1="${cx1}" y1="${y0 + h + dy + 15}" x2="${cx2}" y2="${y0 + h + dy + 15}" stroke="#1f4e79"/>` +
        `<text x="${(cx1 + cx2) / 2}" y="${y0 + h + dy + 30}" text-anchor="middle" fill="#1f4e79">${mm(ex ? ex.x2 - ex.x1 : B)}</text>` +
@@ -690,7 +791,7 @@ function dibujo(tipo, m, ancho = 340, anexos = [], puntos = false, vista = "") {
        (sube > 0 ? `<text x="${x0 + w / 2}" y="${y0 + h + dy + 45}" text-anchor="middle" fill="#555">alto ${mm(+m.A || 0)} · sube ${mm(sube)} mm (${mm(gradosEscalera(B, sube))}°)</text>` +
                    `<text x="${x0 + w / 2}" y="${y0 + h + dy + 60}" text-anchor="middle" fill="#555">diagonal <tspan font-weight="700" fill="#1f4e79">${mm(Math.round(Math.hypot(B, sube)))} mm</tspan>${aEsc ? " · subida no a escala" : ""}</text>` : "");
   if (parcA) {  // A1 (fijo de arriba) y A, a la izquierda
-    const xl = x0 - 15, a1 = (+m.A1 || 0) * k, tick = y => `<line x1="${xl - 4}" y1="${y}" x2="${xl + 4}" y2="${y}" stroke="#1f4e79"/>`;
+    const xl = x0 + cj.x1 * k - 15, a1 = (+m.A1 || 0) * k, tick = y => `<line x1="${xl - 4}" y1="${y}" x2="${xl + 4}" y2="${y}" stroke="#1f4e79"/>`;
     s += `<line x1="${xl}" y1="${y0}" x2="${xl}" y2="${y0 + h}" stroke="#1f4e79"/>` + tick(y0) + tick(y0 + a1) + tick(y0 + h) +
          `<text x="${xl - 5}" y="${y0 + a1 / 2 + 4}" text-anchor="end" fill="#1f4e79" font-size="10" data-cota="A1">${mm(+m.A1)}</text>` +
          `<text x="${xl - 5}" y="${y0 + a1 + (h - a1) / 2 + 4}" text-anchor="end" fill="#1f4e79" font-size="10" data-cota="A">${mm(+m.A)}</text>`;
@@ -702,7 +803,7 @@ function dibujo(tipo, m, ancho = 340, anexos = [], puntos = false, vista = "") {
          `<text x="${(x0 + xm) / 2}" y="${yl + 13}" text-anchor="middle" fill="#1f4e79" font-size="10" data-cota="${izq[0]}">${izq[0]} ${mm(izq[1])}</text>` +
          `<text x="${(xm + x0 + w) / 2}" y="${yl + 13}" text-anchor="middle" fill="#1f4e79" font-size="10" data-cota="${der[0]}">${der[0]} ${mm(der[1])}</text>`;
   }
-  if (lmt) {  // debajo: el hueco (las cotas ya van por fuera) o «medida por confirmar» (18-12-2026)
+  if (lmt && !fuera) {  // debajo: el hueco (las cotas ya van por fuera) o «medida por confirmar» (18-12-2026)
     const yy = y0 + h + dy + 45 + (sube > 0 ? 32 : 0) + (parcB ? 30 : 0), tit = [mt.info && mtAct.length ? `Tapajuntas del marco ${mt.info.codigos.join(", ")}` : "",
       tjAct.length ? `Tapajuntas ${m.tapajuntas.perfil}` : ""].filter(Boolean).join(" · ");
     s += notas.map((t, n) => `<text x="${x0 + w / 2}" y="${yy + 14 * n}" text-anchor="middle" fill="#4f6070">${n ? "" : `<title>${tit}${ex ? " · cotas por fuera con el tapajuntas" : ""}</title>`}${t}</text>`).join("");
@@ -734,7 +835,7 @@ function espejoSVG(svg, W) {
 function dibujoVistas(tipo, m, ancho = 340, anexos = [], puntos = false) {
   const conVistas = t => t && ["ventana", "puerta", "vaivén"].includes(t.clase);
   if (!conVistas(tipo) && !anexos.some(a => conVistas(a.tipo))) return dibujo(tipo, m, ancho, anexos, puntos);
-  const d = dibujo(tipo, m, ancho, anexos, puntos, "dentro"), f = dibujo(tipo, m, ancho, anexos, false, "fuera");
+  const d = dibujo(tipo, m, ancho, anexos, puntos, "dentro"), f = dibujo(tipo, m, ancho, anexos, false, "fuera", puntos ? 18 : 10);
   if (!d) return "";
   // Uno al lado del otro; si no caben, se encogen los dos (el SVG tiene viewBox).
   const fig = (titulo, svg) => `<div style="flex:1 1 0;min-width:0;text-align:center"><div style="font:600 12px sans-serif;color:#1f4e79;margin-bottom:2px">${titulo}</div>` +
@@ -767,8 +868,10 @@ function huecosCristal(t, x) {
 }
 // Grueso mayor de cristal que cabe (con las gomas), o null si la tabla de Alucan no trae la serie
 function topeCristal(t, x) {
-  const topes = Object.values(huecosCristal(t, x)).map(g => Math.max(...g.lista.map(l => l[0])));
-  return topes.length ? Math.min(...topes) - gomasCristal() : null;
+  const topes = Object.values(huecosCristal(t, x)).map(g => Math.max(...g.lista.map(l => l[0])) - gomasCristal());
+  const b = t?.campos?.bocas;  // correderas y hoja oculta: la boca más ancha de las hojas de la serie (25-12-2026)
+  if (b) topes.push(Math.max(...b.lista.map(l => l[0])) - b.gomas);
+  return topes.length ? Math.min(...topes) : null;
 }
 // Por qué un cristal no vale en un tipo; vacío = vale (o no se sabe). No lo prohíbe: va aparte, al final de la lista.
 function motivoCristal(t, x, c, tope = topeCristal(t, x)) {
@@ -778,8 +881,27 @@ function motivoCristal(t, x, c, tope = topeCristal(t, x)) {
   if (tope !== null && c.espesor && c.espesor > tope + 0.001) return `no cabe: máximo ${mmTxt(tope)} mm`;
   return "";
 }
+// Lo que se dice debajo del cristal elegido si no cabe, con lo que se sugiere (25-12-2026, Valentín: «que avise que no cabe y
+// sugiera»). No cambia nada solo. Igual que calculo.aviso_boca y sugerencia_cristal; vacío = cabe o no se sabe.
+const listaO = l => l.length > 1 ? l.slice(0, -1).join(", ") + " o " + l[l.length - 1] : l.join("");
+function consejoCristal(t, x, c) {
+  if (!t || !c?.espesor || !llevaCristal(t)) return "";
+  const tope = topeCristal(t, x), b = t.campos?.bocas;
+  if (tope === null) return "";
+  if (c.espesor > tope + 0.001) {
+    const modelo = q => q.codigo.split("-").slice(1).join("-"), pref = seriesPreferidas(), lugar = s => pref.includes(s) ? pref.indexOf(s) : pref.length;
+    const otras = DATOS.tipos.filter(q => q.serie !== t.serie && q.clase === t.clase && modelo(q) === modelo(t) &&
+      (topeCristal(q, {...x, hoja: ""}) ?? 0) >= c.espesor).map(q => q.serie).sort((p, q) => lugar(p) - lugar(q));
+    const ideas = [...(otras.length ? [`la serie ${listaO(otras.slice(0, 3))}, donde sí cabe`] : []), ...(tope > 0 ? [`un cristal de ${mmTxt(tope)} mm como mucho en esta`] : [])];
+    return `No cabe el cristal de ${mmTxt(c.espesor)} mm en la ${t.serie}.` + (ideas.length ? ` Sugerencia: ${ideas.join(", o ")}.` : "");
+  }
+  if (!b) return "";
+  const suya = b.lista.find(l => l[1] === (x.hoja || b.libro)) || b.lista[0], otra = b.lista.find(l => l[0] >= c.espesor + b.gomas);
+  return c.espesor + b.gomas > suya[0] + 0.001 && otra ? `El cristal de ${mmTxt(c.espesor)} mm no cabe en la hoja ${suya[1]}, de boca ${mmTxt(suya[0])}. ` +
+    `Sugerencia: elige en «Tipo de hoja» la ${otra[1]}, de boca ${mmTxt(otra[0])}.` : "";
+}
 const junquilloSirve = (t, x, j, c) => !c?.espesor || Object.values(huecosCristal(t, x)).every(g => {
-  const l = g.lista.find(q => q[1] === j); return !l || l[0] >= c.espesor + gomasCristal(); });
+  const l = [...g.lista, ...(g.a_mano || [])].find(q => q[1] === j); return !l || l[0] >= c.espesor + gomasCristal(); });
 // El junquillo que pone solo el cálculo para ese cristal («» = no se sabe)
 function junquilloSolo(t, x, c) {
   if (!c?.espesor) return "";
@@ -799,6 +921,12 @@ function opcionesJunquillo(t, x) {
 // Marcos, hojas… del desplegable, con el que estuviera guardado aunque ya no esté en la lista
 const conElGuardado = (lista, valor) => !valor || lista.some(q => q.codigo === valor) ? lista :
   [...lista, {codigo: valor, texto: `${valor} · el que estaba guardado`}];
+// Hojas del desplegable: [código, texto]; en las correderas dice en qué boca no cabe el cristal elegido (25-12-2026)
+function opcionesHoja(t, x) {
+  const c = llevaCristal(t) ? datosCristal(x.cristal) : null, gomas = t?.campos?.bocas?.gomas || 0;
+  return conElGuardado(t?.perfiles_hoja || [], x.hoja).map(h => [h.codigo, h.texto +
+    (h.boca && c?.espesor && c.espesor + gomas > h.boca + 0.001 ? ` — no cabe el cristal de ${mmTxt(c.espesor)} mm` : "")]);
+}
 const llevaReticula = (t, x) => esDobleCristal(x.cristal);  // la retícula va dentro de la cámara
 const herrajesSolos = (t, x, med = x) => !t?.campos?.sin_auto || !!(+med.TV || +med.TH || x.anexos?.length || x.enmarcado);
 // El cristal de la pieza 1 vale también para las añadidas que no llevan el suyo, aunque la pieza 1 no lleve cristal
@@ -819,7 +947,10 @@ function valoresCristal(lista, campo, t, x) {
 const primerCristal = (lista, t, x) => { const tope = topeCristal(t, x); return lista.find(c => !motivoCristal(t, x, c, tope)) || lista[0]; };
 
 // Lo que se deja atrás al cambiar de tipo se recuerda, por si se vuelve. med: donde están las medidas (en el móvil, h.medidas)
-const LISTAS_TIPO = ["junquillo", "marco", "hoja", "rodamiento", "opcion_herraje"], MEDIDAS_TIPO = ["A1", "B1", "N", "C", "D", "TV", "TH", "HT"];
+// Rodillos que se pueden elegir en un tipo. La AL14-C1K no lleva: cuelga de la guía Klein (23-12-2026)
+const rodillosDe = t => t?.clase !== "corredera" || t.codigo === "AL14-C1K" ? [] :
+  (DATOS.rodamientos_serie || {})[t.serie] || (t.serie === "AL19RPT" ? DATOS.rodamientos_al19 || [] : []);
+const LISTAS_TIPO = ["junquillo", "marco", "hoja", "rodamiento", "opcion_herraje", "marco_inferior"], MEDIDAS_TIPO = ["A1", "B1", "N", "M", "C", "D", "TV", "TH", "HT"];
 function recordarCampos(x, rec, med = x) {
   rec.porTipo = rec.porTipo || {}; rec.med = rec.med || {};
   rec.porTipo[x.tipo] = Object.fromEntries(LISTAS_TIPO.map(k => [k, x[k] || ""]));
@@ -839,12 +970,15 @@ function ajustarCampos(x, t, asi, rec) {
   if (!t) return dicho;
   const igual = k => asi.tipo === x.tipo && JSON.stringify(asi[k] || "") === JSON.stringify(x[k] || "");
   const mismoCristal = asi.tipo === x.tipo && (asi.cristal?.codigo || "") === (x.cristal?.codigo || "");
-  const rods = t.clase === "corredera" ? (DATOS.rodamientos_serie || {})[t.serie] || (t.serie === "AL19RPT" ? DATOS.rodamientos_al19 || [] : []) : [];
+  const rods = rodillosDe(t);
   for (const [k, lista, que, queda] of [["marco", t.marcos || [], "El marco", "queda el del libro"], ["hoja", t.perfiles_hoja || [], "La hoja", "queda la del libro"],
     ["junquillo", t.junquillos || [], "El junquillo", "queda el automático"], ["rodamiento", rods, "El rodamiento", "queda el automático"],
     ["opcion_herraje", t.opcion?.lista || [], "El herraje", "queda el de siempre"]]) {
     if (!x[k] || lista.some(q => q.codigo === x[k]) || igual(k)) continue;
     dicho.push(`${que} ${x[k]} no es de ${t.codigo}: ${lista.length ? queda : "se quita"}.`); x[k] = "";
+  }
+  if (x.marco_inferior && !marcosInf(t).some(q => q.codigo === x.marco_inferior) && !igual("marco_inferior")) {
+    dicho.push(`${x.marco_inferior === "umbral" ? "El umbral bajo" : "El marco inferior"} no se puede poner en ${t.codigo}: se quita.`); ponerMarcoInf(x, "");
   }
   // cristal
   if (x.cristal && !pideCristal(t, x) && !mismoCristal) {
@@ -871,7 +1005,8 @@ function ajustarCampos(x, t, asi, rec) {
 }
 // Pieza añadida que cambia de serie o de tipo: fuera lo que el nuevo no usa
 function limpiarPieza(a, t) {
-  for (const q of ["A1", "B1", "N"]) if (!t?.medidas.includes(q)) a[q] = 0;
+  for (const q of ["A1", "B1", "N", "M"]) if (!t?.medidas.includes(q)) a[q] = 0;
   if (t?.clase !== "fijo") for (const q of ["TV", "TH", "HT"]) delete a[q];
+  if (!marcosInf(t).some(q => q.codigo === a.marco_inferior)) delete a.marco_inferior;
   if (!llevaCristal(t)) { a.cristal_propio = false; a.cristal = null; }
 }

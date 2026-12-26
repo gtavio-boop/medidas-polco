@@ -110,6 +110,44 @@
   .solo-ver { background:#eef6ff; border-radius:12px; padding:10px 12px; margin-bottom:12px; font-size:15px; }
   .dato { margin:4px 0; } .dato .gris { display:inline-block; min-width:80px; }
   .dib-ajeno { text-align:center; margin:6px 0 2px; } .dib-ajeno svg { max-width:100%; height:auto; max-height:30vh; }
+  /* hojas de trabajo del taller (25-12-2026) */
+  .acceso-taller { display:flex; align-items:center; gap:12px; cursor:pointer; font-size:18px; }
+  .acceso-taller .ico { font-size:28px; } .acceso-taller .info { flex:1; }
+  .marca.nueva { background:var(--amarillo); color:var(--texto); font-weight:700; }
+  .marca.cambios { background:#fde3d6; color:#a6461a; }
+  .hoja-doc { font-size:15px; } .hoja-doc p { margin:8px 0; }
+  .hoja-doc h2 { font-size:18px; } .hoja-doc h3 { font-size:17px; }
+  .hoja-doc table { border-collapse:collapse; width:100%; font-size:14px; }
+  .hoja-doc th { text-align:left; font-size:12px; color:var(--suave); border-bottom:1px solid var(--borde); padding:6px 4px; }
+  .hoja-doc td { border-bottom:1px solid var(--borde); padding:9px 4px; vertical-align:top; overflow-wrap:break-word; }
+  .hoja-doc td.n, .hoja-doc th.n { text-align:right; white-space:nowrap; overflow-wrap:normal; }
+  .hoja-doc td.n b { font-size:17px; }
+  .hoja-doc tr[data-k] { cursor:pointer; } .hoja-doc tr[data-k]:active td { background:#fff8dc; }
+  .hoja-doc .bloque { background:#fff; border:1px solid var(--borde); border-radius:14px; padding:12px; margin:12px 0; }
+  .hoja-doc .cabeza-trabajo > div { flex-direction:column; }
+  .hoja-doc .cabeza-trabajo svg { max-width:100%; height:auto; }
+  .hoja-doc th:nth-child(6), .hoja-doc td:nth-child(6) { display:none; }  /* la fórmula no cabe: está en «de dónde sale» */
+  .hoja-doc tr[data-k^="corte"] td:first-child, .hoja-doc tr[data-k^="corte"] td:nth-child(5) { white-space:nowrap; }
+  /* herrajes: código, nombre y cantidad en una línea; de dónde sale, debajo */
+  .hoja-doc tr[data-k^="herraje"] { display:grid; grid-template-columns:72px 1fr auto; border-bottom:1px solid var(--borde); padding:4px 0; }
+  .hoja-doc tr[data-k^="herraje"] td { border:0; padding:5px 4px; } .hoja-doc tr[data-k^="herraje"] td:nth-child(3) { font-weight:700; }
+  .hoja-doc tr[data-k^="herraje"] td:nth-child(4) { grid-column:2 / 4; padding-top:0; font-size:12.5px; }
+  .hoja-doc table:has(tr[data-k^="herraje"]) tr:first-child { display:none; } .hoja-doc table:has(tr[data-k^="herraje"]) { display:block; }
+  .hoja-doc table:has(tr[data-k^="herraje"]) tbody { display:block; }
+  .hoja-doc .explica { display:none; color:#2f5e8a; font-size:12.5px; margin-top:2px; }
+  .hoja-doc.con-explica .explica { display:block; }
+  .hoja-doc .aviso { margin:8px 0 0; } .hoja-doc .aviso.error { background:#fdecec; color:#8d1f1f; }
+  .hoja-doc .barra { display:flex; height:30px; border-radius:4px; overflow:hidden; margin:6px 0 2px; font-size:11px; background:#f6f7f9; border:1px solid var(--borde); }
+  .hoja-doc .barra span { background:#8db6de; color:#0f2c47; display:flex; align-items:center; justify-content:center; overflow:hidden; white-space:nowrap; flex:none; }
+  .hoja-doc .barra span.c45d { background:#6fa3d6; }
+  .hoja-doc .barra span.sobra { background:repeating-linear-gradient(45deg,#e2e6ea,#e2e6ea 4px,#f6f7f9 4px,#f6f7f9 8px); color:#555; flex:0 1 auto; }
+  .hoja-doc .leyenda-corte { display:inline-flex; align-items:center; gap:6px; margin-right:14px; }
+  .hoja-doc .leyenda-corte i { display:inline-block; width:34px; height:14px; background:#8db6de; }
+  .hoja-doc .leyenda-corte i.c45 { background:#6fa3d6; clip-path:polygon(0 0,100% 0,calc(100% - 7px) 100%,7px 100%); }
+  .hoja-doc tr.cambiada td { background:#fff4cc; } .hoja-doc tr.cambiada td.viejo b { text-decoration:line-through; color:var(--suave); }
+  .cambio-fila { color:#a6461a; font-weight:700; }
+  .cambio { border-top:1px solid var(--borde); padding:10px 0; } .cambio:first-of-type { border-top:0; }
+  .cambio .quitar { margin-top:6px; }
   [hidden] { display:none !important; }
 </style>
 </head>
@@ -121,6 +159,8 @@
 
 <!-- el dibujo, el mismo que el del ordenador (lo saca movil.dibujo_js de index.html; 07-12-2026) -->
 <script src="movil_dibujo.js"></script>
+<!-- la hoja de trabajo, la misma que la del ordenador (la saca taller.hoja_js de index.html; 25-12-2026) -->
+<script src="movil_hoja.js"></script>
 <script>
 "use strict";
 const GUARDA = "polco_obras_movil", QUIEN = "polco_quien_mide", VER_DIBUJO = "polco_ver_dibujo";
@@ -131,7 +171,7 @@ let actual = null;  // el hueco que se dibuja (lo usa el dibujo del ordenador pa
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const CATEGORIAS = [  // las mismas del programa del ordenador: [clave, botón, clases, título, lleva cristal, lleva piezas]
-  ["ventanas", "🪟 Ventanas y puertas", ["ventana", "puerta", "corredera", "fijo", "vaivén"], "Ventana o puerta", true, true],
+  ["ventanas", "🪟 Ventanas y puertas", ["ventana", "puerta", "corredera", "fijo", "vaivén", "plegable"], "Ventana o puerta", true, true],
   ["mosquiteras", "🦟 Mosquiteras", ["mosquitero"], "Mosquitera", false, false],
   ["persianas", "Persianas", ["persiana"], "Persiana", false, false],
   ["barandillas", "Barandillas", ["barandilla"], "Barandilla", true, false],
@@ -140,24 +180,28 @@ const CATEGORIAS = [  // las mismas del programa del ordenador: [clave, botón, 
   ["precercos", "Precercos", ["precerco"], "Precerco", false, false],
   ["remates", "Remates y forros", ["remate"], "Remate o forro", false, false],
   ["enmarcados", "Enmarcados de tubo", ["enmarcado"], "Enmarcado de tubo", false, false],
+  ["celosias", "Celosías de lamas", ["celosía"], "Celosía de lamas", false, false],  // 25-12-2026: series que Gustavo no usa, detrás de lo suyo
+  ["fachadas", "Muro cortina", ["fachada"], "Muro cortina", true, false],
+  ["soportes", "Soportes solares", ["soporte"], "Soporte de paneles solares", false, false],
   ["cristales", "Cristal", ["cristal"], "Cristal suelto (cambio o rotura)", true, false],  // 07-12-2026
   ["herrajes", "Herrajes", ["herrajes"], "Herrajes sueltos", false, false],
 ];
 // Las series que trabaja Gustavo (11-12-2026, Valentín: «AL7 AL9 AL16 AL29 AL67RPT esos son abisagradas, en corredera
 // AL15 AL14, AL19RPT y AL13 para persianas, esos son los que utiliza gustavo, ponmelos primeros y en otro color, en
-// principio deja los otros»): primero y en verde, en un grupo «★ Las que usa Gustavo»; las demás debajo, en «Otras».
+// principio deja los otros»): primero y en verde, en un grupo «★ Las que más se usan»; las demás debajo, en «Otras».
 // Con grupos (optgroup) se ve igual en Windows y en el Mac (allí la lista no deja poner color a cada línea).
-const SERIES_PREFERIDAS = ["AL7", "AL9", "AL16", "AL29", "AL67RPT", "AL15", "AL14", "AL19RPT", "AL13"];
-const ordenSeries = lista => [...SERIES_PREFERIDAS.filter(x => lista.includes(x)), ...lista.filter(x => !SERIES_PREFERIDAS.includes(x))];
+// Desde el 25-12-2026 las manda el ordenador (Ajustes, «Series que salen primero»).
+const seriesPreferidas = () => DATOS?.series_preferidas || [];
+const ordenSeries = lista => [...seriesPreferidas().filter(x => lista.includes(x)), ...lista.filter(x => !seriesPreferidas().includes(x))];
 const COLOR_GUSTAVO = "#1e7a3c";
 function opcionesSeries(lista, elegida) {
-  const op = s => `<option value="${esc(s)}"${s === elegida ? " selected" : ""}${SERIES_PREFERIDAS.includes(s) ? ` style="color:${COLOR_GUSTAVO};font-weight:600"` : ""}>${SERIES_PREFERIDAS.includes(s) ? "★ " : ""}${esc(s)}</option>`;
-  const suyas = ordenSeries(lista).filter(s => SERIES_PREFERIDAS.includes(s)), otras = lista.filter(s => !SERIES_PREFERIDAS.includes(s));
+  const op = s => `<option value="${esc(s)}"${s === elegida ? " selected" : ""}${seriesPreferidas().includes(s) ? ` style="color:${COLOR_GUSTAVO};font-weight:600"` : ""}>${seriesPreferidas().includes(s) ? "★ " : ""}${esc(s)}</option>`;
+  const suyas = ordenSeries(lista).filter(s => seriesPreferidas().includes(s)), otras = lista.filter(s => !seriesPreferidas().includes(s));
   if (!suyas.length || !otras.length) return ordenSeries(lista).map(op).join("");
-  return `<optgroup label="Las que usa Gustavo">${suyas.map(op).join("")}</optgroup><optgroup label="Otras">${otras.map(op).join("")}</optgroup>`;
+  return `<optgroup label="Las que más se usan">${suyas.map(op).join("")}</optgroup><optgroup label="Otras">${otras.map(op).join("")}</optgroup>`;
 }
 // el desplegable en verde cuando está elegida una de Gustavo
-const colorSerie = sel => { if (sel) sel.style.color = SERIES_PREFERIDAS.includes(sel.value) ? COLOR_GUSTAVO : ""; };
+const colorSerie = sel => { if (sel) sel.style.color = seriesPreferidas().includes(sel.value) ? COLOR_GUSTAVO : ""; };
 const primerTipo = clases => { const ts = DATOS.tipos.filter(t => clases.includes(t.clase));
   const s = ordenSeries([...new Set(ts.map(t => t.serie))])[0]; return ts.find(t => t.serie === s); };
 
@@ -203,6 +247,10 @@ function nombresMedidas(t) {
   if (t?.clase === "techo") Object.assign(n, {A: "Salida (mm)", B: "Ancho del frente (mm)"});
   if (t?.clase === "barandilla") Object.assign(n, {B: "Largo (mm)", D: "Desnivel de la escalera (mm)", C: "Alto del panel de cojinete (mm)"});
   if (t?.clase === "persiana") Object.assign(n, {A: "Alto con el cajón (mm)", B: "Ancho con las guías (mm)"});
+  if (/^AL90-/.test(t?.codigo || "")) n.A = "Alto de las guías, sin cajón (mm)";  // 25-12-2026
+  if (t?.codigo === "BARANDILLAS-B13") Object.assign(n, {B: "Ancho del marco de la ventana (mm)", A: "Alto del cristal (mm)"});
+  if (t?.clase === "fachada") Object.assign(n, {N: "Nº de columnas (vacío = automático)", M: "Nº de filas (vacío = automático)"});
+  if (t?.fijas) Object.assign(n, {B: `Ancho del módulo (fijo: ${t.fijas[0]} mm)`, A: `Fondo del módulo (fijo: ${t.fijas[1]} mm)`});  // soportes solares
   if (t?.clase === "cristal") Object.assign(n, {A: "Alto del cristal (mm)", B: "Ancho del cristal (mm)"});
   return n;
 }
@@ -228,7 +276,7 @@ function pintar() {
   if (!(localStorage.getItem(QUIEN) || "").trim()) return pintarBienvenida();
   if (hayBuzon() && permisoGuardado().permiso !== "si") return pintarSinPermiso();
   ({lista: pintarLista, obra: pintarObra, hueco: pintarHueco, admin: pintarAdmin, codigo: pintarCodigo,
-    persona: pintarPersona, ajena: pintarAjena})[vista.p]();
+    persona: pintarPersona, ajena: pintarAjena, hojas: pintarHojas, hoja: pintarHoja, cambio: pintarCambio, verificar: pintarVerificar})[vista.p]();
 }
 
 // ---------------------------------------------------------------- permisos (14-12-2026)
@@ -284,11 +332,12 @@ function guardarPermiso(x) {
   else {
     const desde = Date.now();
     localStorage.setItem(PERMISO_V4, JSON.stringify({id: movilId(), destino: DATOS.buzon.direccion, permiso: x.permiso,
-      admin: !!x.admin, desde, fin: desde + Math.min(48 * 3600000, Number(x.offline) || 0), sesion: x.sesion || null}));
+      admin: !!x.admin, hojas: !!x.hojas, desde, fin: desde + Math.min(48 * 3600000, Number(x.offline) || 0), sesion: x.sesion || null}));
   }
-  return antes.permiso !== x.permiso || !!antes.admin !== !!x.admin;
+  if (!x.hojas) globalThis.borrarHojas?.();  // sin permiso para las hojas, tampoco las guardadas en el móvil
+  return antes.permiso !== x.permiso || !!antes.admin !== !!x.admin || !!antes.hojas !== !!x.hojas;
 }
-const repintar = () => setTimeout(() => { if (vista.p !== "hueco") pintar(); }, 0);  // nunca a mitad de un trabajo: se perdería lo escrito
+const repintar = () => setTimeout(() => { if (!["hueco", "cambio", "verificar"].includes(vista.p)) pintar(); }, 0);  // nunca a mitad de un trabajo: se perdería lo escrito
 
 async function pedirBuzon(datos, segundos = 25, reintento = false) {  // {ok, ...} del buzón; si no llega, {ok:false, error, red:true}
   if (!navigator.onLine) return {ok: false, red: true, error: "no hay internet"};
@@ -359,6 +408,7 @@ async function mirarPermiso() {
     else if (!x.red) console.warn("buzón:", x.error);
     ultimoError = x.ok ? "" : x.error || "";
     if (permisoGuardado().permiso !== "si" && vista.p !== "hueco" && !$("#codigo")) pintar();
+    if (veHojas()) await mirarHojas();
     if (esAdmin()) { await mirarSolicitudes(true); mirarEquipo(); }
   } finally { mirando = false; }
 }
@@ -570,7 +620,7 @@ function pintarAjena() {
     const caja = document.querySelector(`[data-dib-ajeno="${i}"]`), t = tipoDe(h.tipo);
     if (!caja || !t || t.clase === "herrajes") return;
     try {
-      actual = {...h.medidas, forma: h.forma, bisagras: h.bisagras, manecilla: h.manecilla, abre: h.abre, apertura: h.apertura, tapajuntas: h.tapajuntas, enmarcado: h.enmarcado, marco: h.marco, hoja: h.hoja, fijo_lado: h.fijo_lado};
+      actual = {...h.medidas, forma: h.forma, bisagras: h.bisagras, manecilla: h.manecilla, abre: h.abre, apertura: h.apertura, tapajuntas: h.tapajuntas, enmarcado: h.enmarcado, marco: h.marco, hoja: h.hoja, fijo_lado: h.fijo_lado, marco_inferior: h.marco_inferior};
       const anexos = (h.anexos || []).filter(a => tipoDe(a.tipo)).map(a => ({tipo: tipoDe(a.tipo), m: a, donde: a.donde, junto: a.junto, alinear: a.alinear}));
       caja.innerHTML = dibujoVistas(t, actual, Math.min(560, caja.clientWidth || 340) / 2 + 20, anexos) || "";
     } catch { caja.innerHTML = ""; }
@@ -605,6 +655,266 @@ async function copiarObra(paq, quien, archivo) {
   obras.push(o); guardar(); try { navigator.storage?.persist?.(); } catch {}
   alert("✔ Copiada a tus obras. Ahora puedes cambiarla y enviarla.");
   ir("obra", {id});
+}
+
+// ---------------------------------------------------------------- hojas de trabajo del taller (25-12-2026)
+// Valentín: «necesito hacer una aplicación para móvil donde se puedan ver las hojas de trabajo de los presupuestos», «es
+// para que las vean en el taller, se les pasará las hojas de trabajo, pero si hay alguna modificación que se pueda hacer
+// ahí». La oficina las pasa desde el programa; aquí se ven (también sin internet: se bajan solas) y se apuntan cambios,
+// que avisan a la oficina y no tocan el presupuesto. Solo quien tiene ese permiso (lo da Gustavo en «Administrar»).
+let hojas = null, hojasMirando = false, hojasError = "", hojasContenido = {}, hojaBuscar = "", hojaExplica = false;
+let cambiosCola = [];  // apuntados aquí y aún sin enviar (sin internet)
+const veHojas = () => esV4() && permisoGuardado().permiso === "si" && !!permisoGuardado().hojas;
+let _bdHojas = null;
+function bdHojas() {
+  return _bdHojas = _bdHojas || new Promise((ok, mal) => {
+    const r = indexedDB.open("polco_hojas", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("cosas");
+    r.onsuccess = () => ok(r.result); r.onerror = () => { _bdHojas = null; mal(r.error); };
+  });
+}
+async function hojaBD(modo, clave, valor) {
+  const bd = await bdHojas();
+  return new Promise((ok, mal) => {
+    const t = bd.transaction("cosas", modo === "leer" || modo === "claves" ? "readonly" : "readwrite"), a = t.objectStore("cosas");
+    const r = modo === "leer" ? a.get(clave) : modo === "claves" ? a.getAllKeys() : modo === "borrar" ? a.delete(clave) : modo === "vaciar" ? a.clear() : a.put(valor, clave);
+    t.oncomplete = () => ok(r.result); t.onerror = t.onabort = () => mal(t.error);
+  });
+}
+async function borrarHojas() {
+  hojas = null; hojasContenido = {}; cambiosCola = [];
+  try { await hojaBD("vaciar"); } catch {}
+}
+async function cargarHojas() {  // lo que hay guardado en el móvil
+  if (!veHojas()) return;
+  try { hojas = (await hojaBD("leer", "lista")) || null; cambiosCola = (await hojaBD("leer", "cola")) || []; } catch {}
+}
+const guardarCola = () => hojaBD("poner", "cola", cambiosCola);
+const abiertas = () => { try { return JSON.parse(localStorage.getItem("polco_hojas_abiertas")) || {}; } catch { return {}; } };
+const hojaDe = k => (hojas?.lista || []).find(h => h.hoja === k);
+const hojaNueva = h => abiertas()[h.hoja] !== h.huella;
+async function ponerLista(lista) {
+  hojas = {lista, cuando: new Date().toISOString()}; hojasError = "";
+  try {
+    await hojaBD("poner", "lista", hojas);
+    for (const c of await hojaBD("claves")) if (c.startsWith("h:") && !hojaDe(c.slice(2))) await hojaBD("borrar", c);  // ya no está en el taller: fuera
+  } catch {}
+  for (const k of Object.keys(hojasContenido)) if (!hojaDe(k)) delete hojasContenido[k];
+}
+async function traerHoja(h) {  // {huella, paquete}; de internet si la guardada no es la última
+  let g = hojasContenido[h.hoja];
+  if (!g) try { g = await hojaBD("leer", "h:" + h.hoja); } catch {}
+  if (!g || g.huella !== h.huella) {
+    const x = await pedirBuzon({accion: "hoja", hoja: h.hoja}, 60);
+    if (x.ok) {
+      g = {huella: x.huella, paquete: JSON.parse(x.contenido)};
+      if (hojaDe(h.hoja)) try { await hojaBD("poner", "h:" + h.hoja, g); } catch {}
+    } else if (!g) throw new Error(x.error || "no se ha podido bajar");
+  }
+  return (hojasContenido[h.hoja] = g);
+}
+async function enviarCola() {  // los cambios apuntados sin internet
+  for (const c of [...cambiosCola]) {
+    const x = await pedirBuzon({accion: "hoja_cambio", hoja: c.hoja, cambio: c.cambio}, 40);
+    if (!x.ok) {
+      if (!x.red && x.no_esta) { c.fallo = "la oficina ya ha quitado esta hoja"; continue; }
+      return x;
+    }
+    cambiosCola = cambiosCola.filter(y => y.cambio.id !== c.cambio.id);
+    await ponerLista(x.hojas); try { await guardarCola(); } catch {}
+  }
+  return {ok: true};
+}
+async function mirarHojas() {
+  if (!veHojas() || hojasMirando) return;
+  hojasMirando = true;
+  try {
+    if (cambiosCola.length) await enviarCola();
+    const x = await pedirBuzon({accion: "hojas"}, 40);
+    if (x.ok) {
+      await ponerLista(x.hojas || []);
+      const perdidos = cambiosCola.filter(c => !hojaDe(c.hoja));
+      if (perdidos.length) {  // la hoja se quitó antes de poder enviar: que no se pierda sin saberlo
+        cambiosCola = cambiosCola.filter(c => hojaDe(c.hoja)); try { await guardarCola(); } catch {}
+        alert("La oficina ya ha quitado una hoja en la que habías apuntado cambios sin internet. No han llegado; díselo tú:\n\n" + perdidos.map(c => (c.titulo ? c.titulo + ": " : "") + cambioTexto(c.cambio)).join("\n"));
+      }
+      repintarHojas();
+      for (const h of hojas?.lista || []) try { await traerHoja(h); } catch {}  // para verlas sin internet
+    } else hojasError = x.red ? "sin internet" : (x.error || "el buzón no contesta");
+  } finally { hojasMirando = false; }
+  repintarHojas();
+}
+function repintarHojas() {
+  if (!["lista", "hojas", "hoja"].includes(vista.p)) return;
+  if (document.activeElement?.id === "h-buscar") return pintarListaHojas();
+  const y = window.scrollY; pintar(); window.scrollTo(0, y);
+}
+const cambiosDe = k => [...(hojaDe(k)?.cambios || []), ...cambiosCola.filter(c => c.hoja === k).map(c => ({...c.cambio, mio: true, sin_enviar: true, quien: localStorage.getItem(QUIEN) || ""}))];
+const cambioTexto = c => (c.trabajo ? `V${c.trabajo} · ` : "") + (c.que || "Otra cosa") + (c.ahora ? `: ${c.antes ? c.antes + " → " : ""}${c.ahora}` : "") + (c.nota ? ` («${c.nota}»)` : "");
+
+function tarjetaHojas() {  // en la primera página
+  if (!veHojas()) return "";
+  const l = hojas?.lista || [], n = l.filter(hojaNueva).length;
+  return `<div class="tarjeta acceso-taller" id="b-hojas"><span class="ico">🛠️</span><div class="info"><b>Hojas de trabajo</b><br><span class="gris">${hojas ? (l.length ? `${l.length} hoja${l.length === 1 ? "" : "s"} del taller` : "Ninguna por ahora") : "Las que pasa la oficina al taller"}</span></div>${n ? `<span class="marca nueva">${n} nueva${n === 1 ? "" : "s"}</span>` : ""}<span>›</span></div>`;
+}
+function pintarHojas() {
+  if (!veHojas()) return ir("lista");
+  $("#titulo").textContent = "Hojas de trabajo";
+  $("#pantalla").innerHTML = `<input id="h-buscar" type="search" placeholder="🔎 Cliente, número o dirección" value="${esc(hojaBuscar)}"><div id="h-lista"></div>`;
+  $("#abajo").innerHTML = `<button class="boton claro" id="b-mirar-hojas">🔄 Actualizar</button>`;
+  $("#h-buscar").oninput = e => { hojaBuscar = e.target.value; pintarListaHojas(); };
+  $("#b-mirar-hojas").onclick = () => { const b = $("#b-mirar-hojas"); b.disabled = true; b.textContent = "Mirando…"; mirarHojas(); };
+  pintarListaHojas();
+}
+function pintarListaHojas() {
+  const caja = $("#h-lista"); if (!caja) return;
+  const pal = sinTildes(hojaBuscar).split(/\s+/).filter(Boolean);
+  const l = [...(hojas?.lista || [])].sort((a, b) => String(b.pasada).localeCompare(String(a.pasada)))
+    .filter(h => { const t = sinTildes([h.resumen?.cliente, h.resumen?.numero, h.resumen?.direccion].join(" ")); return pal.every(p => t.includes(p)); });
+  caja.innerHTML = `<p class="gris" style="margin:8px 4px">${hojasError ? `⚠️ ${esc(hojasError)}` + (hojas ? " · lo de " + esc(cuandoCorto(hojas.cuando)) : "") : hojas ? "Al día · " + esc(cuandoCorto(hojas.cuando)) : hojasMirando ? "Mirando…" : ""}</p>` +
+    (l.length ? l.map(h => {
+      const r = h.resumen || {}, n = cambiosDe(h.hoja).filter(c => !c.hecho).length;
+      return `<div class="tarjeta obra" data-hoja="${esc(h.hoja)}"><div class="info"><b>${esc(r.cliente || "Sin nombre")}</b><span class="gris">${esc(r.numero || "")}${r.direccion ? " · " + esc(r.direccion) : ""}<br>${+r.trabajos || 0} trabajo${+r.trabajos === 1 ? "" : "s"} · pasada ${esc(cuandoCorto(h.pasada))}</span></div>
+        <div class="lado">${hojaNueva(h) ? `<span class="marca nueva">${abiertas()[h.hoja] ? "Cambiada" : "Nueva"}</span>` : ""}${r.provisional ? `<span class="marca cambios">PROVISIONAL</span>` : ""}${n ? `<span class="marca cambios">✏️ ${n}</span>` : ""}</div></div>`;
+    }).join("") : `<div class="vacio">${pal.length ? "No hay ninguna hoja con esa búsqueda." : hojas ? "La oficina no ha pasado ninguna hoja al taller." : hojasError ? "" : "Cargando…"}</div>`);
+  caja.querySelectorAll("[data-hoja]").forEach(d => d.onclick = () => ir("hoja", {k: d.dataset.hoja}));
+}
+function pintarHoja() {
+  const h = veHojas() && hojaDe(vista.k); if (!h) return ir(veHojas() ? "hojas" : "lista");
+  $("#titulo").textContent = h.resumen?.cliente || "Hoja de trabajo";
+  const g = hojasContenido[h.hoja];
+  if (!g || (g.huella !== h.huella && !vista.probada)) {
+    $("#pantalla").innerHTML = `<div class="vacio">Cargando la hoja…</div>`; $("#abajo").innerHTML = "";
+    const k = vista.k;
+    traerHoja(h).then(() => { if (vista.p === "hoja" && vista.k === k) { vista.probada = true; pintar(); } })
+      .catch(e => { if (vista.p !== "hoja" || vista.k !== k) return;
+        $("#pantalla").innerHTML = `<div class="aviso">No se ha podido abrir esta hoja (${esc(e.message)}). Hace falta internet la primera vez.</div><button class="boton claro" id="b-reintentar">🔄 Volver a intentarlo</button>`;
+        $("#b-reintentar").onclick = () => pintar(); });
+    return;
+  }
+  const vieja = g.huella !== h.huella, cs = cambiosDe(h.hoja);
+  if (!vieja && hojaNueva(h)) { const a = {...abiertas(), [h.hoja]: h.huella}; for (const k of Object.keys(a)) if (!hojaDe(k)) delete a[k]; localStorage.setItem("polco_hojas_abiertas", JSON.stringify(a)); }
+  actual = null;
+  $("#pantalla").innerHTML = (vieja ? `<div class="aviso">⚠️ <b>La oficina ha cambiado esta hoja</b> y no se ha podido bajar la nueva. Conéctate a internet antes de cortar.</div>` : "") +
+    (cs.length ? `<div class="tarjeta" id="h-cambios"><b>✏️ Cambios apuntados</b>` + cs.map(c => `<div class="cambio">${esc(cambioTexto(c))}<br><span class="gris">${c.sin_enviar ? "⏳ sin enviar: saldrá con internet" : `${esc(c.quien || "")} · ${esc(cuandoCorto(c.cuando))} · ${String(c.k).startsWith("verificado:") ? (c.hecho ? "✔ visto por Valentín" : "avisado Valentín") : c.hecho ? "✔ revisado por la oficina" : "avisada la oficina"}`}</span>${(c.mio || esAdmin()) && !c.hecho && (c.sin_enviar || !String(c.k).startsWith("verificado:")) ? `<br><button class="quitar" data-quitar-cambio="${esc(c.id)}">Quitar</button>` : ""}</div>`).join("") + `</div>` : "") +
+    `<p class="gris" style="margin:4px">Toca una medida para apuntar un cambio.</p>
+     <label class="casilla"><input type="checkbox" id="h-explica"${hojaExplica ? " checked" : ""}> Ver de dónde sale cada medida</label>
+     <div class="hoja-doc${hojaExplica ? " con-explica" : ""}" id="hoja-doc">${hojaTaller(JSON.parse(JSON.stringify(g.paquete)))}</div>`;
+  $("#abajo").innerHTML = `<button class="boton amarillo" id="b-cambio">✏️ Apuntar un cambio</button>`;
+  const doc = $("#hoja-doc");
+  doc.querySelectorAll("tr[data-k]").forEach(tr => tr.onclick = () => ir("cambio", {k: h.hoja, trabajo: +tr.closest("[data-v]").dataset.v, que: tr.dataset.k}));
+  // lo que hay que verificar (26-12-2026): se apunta aquí como hecho y le sale a Valentín en su POLCO
+  for (const v of g.paquete.resultado.ventanas.filter(v => v.verificar)) {
+    const caja = doc.querySelector(`[data-v="${v.n}"] [data-aviso-verif]`), ya = cs.filter(c => c.k === "verificado:" + v.verificar.clave).pop();
+    if (!caja) continue;
+    if (ya) { caja.style.borderColor = "#1f8a5b"; caja.innerHTML = `<b>✔ VERIFICADO Y HECHO</b> por ${esc(ya.quien || "ti")}: ${esc(ya.ahora)}${ya.nota ? `. ${esc(ya.nota)}` : ""}<br><span class="gris">${ya.sin_enviar ? "⏳ Sin enviar: saldrá con internet." : ya.hecho ? "Visto por Valentín." : "Avisado Valentín."}</span>`; }
+    caja.insertAdjacentHTML("beforeend", `<br><button class="boton ${ya ? "claro" : "verde"}" style="margin-top:8px">${ya ? "Corregir lo apuntado" : "✔ Verificado y hecho"}</button>` +
+      (ya && !ya.hecho ? ` <a class="boton claro" style="display:inline-block;text-decoration:none;margin-top:8px" target="_blank" rel="noopener" href="${esc(enlaceVerif(g, v, ya))}">💬 Telegram a Valentín</a>` : ""));
+    caja.querySelector("button").onclick = () => ir("verificar", {k: h.hoja, trabajo: v.n});
+  }
+  // lo cambiado se ve en su sitio, con la medida de antes tachada; el reparto de barras avisa de que es el de antes
+  const enSitio = cs.filter(c => c.huella === g.huella && !c.hecho && c.ahora && !String(c.k).startsWith("verificado:"));
+  for (const c of enSitio) {
+    const caja = doc.querySelector(`[data-v="${+c.trabajo}"]`); if (!caja) continue;
+    const tr = [...caja.querySelectorAll("tr[data-k]")].find(t => t.dataset.k === c.k);
+    const nota = document.createElement("div"); nota.className = "cambio-fila"; nota.textContent = "✏️ " + (tr ? "ahora " : c.que + ": ") + c.ahora;
+    if (tr) { tr.classList.add("cambiada"); const tds = tr.querySelectorAll("td.n"); tds.forEach((td, i) => { if (c.k.startsWith("cristal") ? i < 2 : i === 0) td.classList.add("viejo"); }); tds[0].appendChild(nota); if (c.k.startsWith("cristal")) { nota.style.whiteSpace = "normal"; } }
+    else caja.querySelector(".cabeza-trabajo").appendChild(nota);
+  }
+  if (enSitio.length) doc.querySelector(".corte-opt h3")?.insertAdjacentHTML("afterend", `<div class="aviso error">⚠️ Hay cambios apuntados: este reparto de barras es el de <b>antes</b> de cambiarlo.</div>`);
+  $("#h-explica").onchange = e => { hojaExplica = e.target.checked; doc.classList.toggle("con-explica", hojaExplica); };
+  $("#b-cambio").onclick = () => ir("cambio", {k: h.hoja, trabajo: g.paquete.resultado.ventanas[0]?.n || 0, que: ""});
+  document.querySelectorAll("[data-quitar-cambio]").forEach(b => b.onclick = async () => {
+    if (!confirm("¿Quitar este cambio?")) return;
+    const id = b.dataset.quitarCambio; b.disabled = true;
+    if (cambiosCola.some(c => c.cambio.id === id)) { cambiosCola = cambiosCola.filter(c => c.cambio.id !== id); try { await guardarCola(); } catch {} return repintarHojas(); }
+    const x = await pedirBuzon({accion: "hoja_cambio_quitar", hoja: h.hoja, cambio: id}, 40);
+    if (x.ok) await ponerLista(x.hojas); else { b.disabled = false; alert("No se ha podido quitar (" + (x.error || "error") + ")."); }
+    repintarHojas();
+  });
+}
+// Lo que se puede cambiar de un trabajo: [clave, qué es, lo que pone ahora]
+function cambiables(v) {
+  const l = [];
+  if (!["cristal", "herrajes"].includes(v.tipo.clase)) l.push(["ancho", "Ancho del hueco", mm(v.medidas.B + (v.medidas.B1 || 0))], ["alto", "Alto del hueco", mm(v.medidas.A + (v.medidas.A1 || 0))]);
+  v.cortes.forEach((c, i) => l.push([`corte:${i}`, `${c.perfil} · ${c.nombre} (${c.uds} uds)`, mm(c.medida)]));
+  v.cristales.forEach((c, i) => l.push([`cristal:${i}`, `Cristal${c.donde ? " · " + c.donde : ""} (${c.uds * v.cantidad} uds)`, `${mm(c.ancho)} × ${altoCristalT(c)}`]));
+  v.accesorios.forEach((a, i) => l.push([`herraje:${i}`, `${a.codigo} · ${a.descripcion}`, `${mm(a.cuantos)} ${a.unidad || ""}`.trim()]));
+  return l;
+}
+const altoCristalT = c => c.alto2 ? `${mm(c.alto)} / ${mm(c.alto2)}` : mm(c.alto);
+function pintarCambio() {
+  const h = veHojas() && hojaDe(vista.k), g = h && hojasContenido[h.hoja]; if (!g) return ir(veHojas() ? "hojas" : "lista");
+  $("#titulo").textContent = "Apuntar un cambio";
+  const vs = g.paquete.resultado.ventanas, v = vs.find(x => x.n === vista.trabajo), l = v ? cambiables(v) : [], sel = l.find(x => x[0] === vista.que);
+  $("#pantalla").innerHTML = `<div class="tarjeta">
+    <label>Trabajo</label><select id="c-trabajo">${opc([...vs.map(x => [String(x.n), `V${x.n}. ${x.tipo.descripcion}${x.ubicacion ? " · " + x.ubicacion : ""}`]), ["0", "Toda la obra"]], String(vista.trabajo))}</select>
+    <label>Qué cambia</label><select id="c-que">${opc([...l.map(x => [x[0], `${x[1]}: ${x[2]}`]), ["", "Otra cosa"]], vista.que)}</select>
+    ${sel ? `<p style="margin:12px 0 0">En la hoja pone <b style="font-size:20px">${esc(sel[2])}</b></p><label>Cómo queda</label><input id="c-ahora" class="num" maxlength="60" ${/^(corte|ancho|alto)/.test(sel[0]) ? 'inputmode="decimal"' : ""} autocomplete="off">` : ""}
+    <label>${sel ? "Por qué o alguna nota (si hace falta)" : "Qué hay que cambiar"}</label><textarea id="c-nota" maxlength="500"></textarea></div>
+    <p class="gris" style="margin:4px">Se ve en esta hoja y avisa a la oficina. El presupuesto lo cambian ellos: los demás cortes de esta hoja no se recalculan solos.</p>`;
+  $("#abajo").innerHTML = `<button class="boton verde" id="c-guardar">✔ Apuntar y avisar a la oficina</button>`;
+  $("#c-trabajo").onchange = e => { vista.trabajo = +e.target.value; vista.que = ""; pintar(); };
+  $("#c-que").onchange = e => { vista.que = e.target.value; const n = $("#c-nota").value; pintar(); $("#c-nota").value = n; };
+  $("#c-guardar").onclick = async () => {
+    const ahora = ($("#c-ahora")?.value || "").trim(), nota = $("#c-nota").value.trim();
+    if (sel && !ahora && !nota) { alert("Escribe cómo queda."); $("#c-ahora").focus(); return; }
+    if (!sel && !nota) { alert("Escribe qué hay que cambiar."); $("#c-nota").focus(); return; }
+    if (sel && /^(corte|ancho|alto)/.test(sel[0]) && ahora && !(parseFloat(ahora.replace(",", ".")) > 0)) { alert("La medida tiene que ser un número, en milímetros."); $("#c-ahora").focus(); return; }
+    const b = $("#c-guardar"); b.disabled = true; b.textContent = "Enviando…";
+    const cambio = {id: aleatorio(16), trabajo: vista.trabajo, k: sel ? sel[0] : "", que: sel ? sel[1] : "Otra cosa", antes: sel ? sel[2] : "", ahora, nota, huella: g.huella};
+    await mandarCambio(h, cambio, "✔ Apuntado. La oficina ya tiene el aviso.");
+  };
+  if (sel) setTimeout(() => $("#c-ahora")?.focus(), 50);
+}
+async function mandarCambio(h, cambio, bien) {
+    const k = h.hoja; cambiosCola.push({hoja: k, titulo: h.resumen?.cliente || "", cambio});
+    try { await guardarCola(); } catch {}
+    const x = await enviarCola(), queda = cambiosCola.some(c => c.cambio.id === cambio.id);
+    if (vista.p === "cambio") ir("hoja", {k});
+    if (queda || bien) alert(!queda ? bien : x.ok === false && !x.red ? "Apuntado en este móvil, pero el buzón no lo ha aceptado: " + (x.error || "error") : "Apuntado en este móvil. Se enviará solo a la oficina cuando haya internet.");
+}
+// El mismo mensaje que verificaciones.texto_telegram: nº de obra, modelo, marco y medidas; nada del cliente
+function enlaceVerif(g, v, c) {
+  const d = g.paquete.resultado.ajustes.telegram, m = v.medidas;
+  const t = [`POLCO: verificado y hecho (ref. ${c.id.slice(0, 8)})`, `Obra ${g.paquete.obra.numero}, V${v.n}: ${v.tipo.codigo}${v.marco ? `, marco ${v.marco}` : ""}, ${mm(m.B + (m.B1 || 0))} × ${mm(m.A + (m.A1 || 0))} mm`,
+    c.ahora === "No valen" ? "Las medidas de la hoja NO valen. Buenas:" : "Las medidas de la hoja valen.", ...(c.ahora === "No valen" && c.nota ? c.nota.split("; ").map(x => "- " + x) : [])].join("\n");
+  return d ? `https://t.me/${d}?text=${encodeURIComponent(t)}` : `https://t.me/share/url?url=${encodeURIComponent(ENLACE_APP)}&text=${encodeURIComponent(t)}`;  // ver verificaciones.enlace_telegram
+}
+// Verificado y hecho (26-12-2026, Valentín): va por el buzón como un cambio más, con k = «verificado:<clave>» (verificaciones.py)
+function pintarVerificar() {
+  const h = veHojas() && hojaDe(vista.k), g = h && hojasContenido[h.hoja], v = g?.paquete.resultado.ventanas.find(x => x.n === vista.trabajo);
+  if (!v?.verificar) return ir(h ? "hoja" : veHojas() ? "hojas" : "lista", h ? {k: h.hoja} : {});
+  $("#titulo").textContent = "Verificado y hecho";
+  if (vista.hecho) {  // apuntado: el Telegram se abre escrito y lo envía la persona
+    $("#pantalla").innerHTML = `<div class="tarjeta"><b>✔ Apuntado</b><p>A Valentín le sale el aviso en su POLCO. Si quieres, mándaselo también por Telegram: se abre con el mensaje escrito y solo tienes que pulsar enviar.</p>
+      <a class="boton verde" style="display:block;text-align:center;text-decoration:none" id="p-telegram" target="_blank" rel="noopener" href="${esc(enlaceVerif(g, v, vista.hecho))}">💬 Avisar a Valentín por Telegram</a></div>`;
+    $("#abajo").innerHTML = `<button class="boton claro" id="p-hoja">Volver a la hoja</button>`;
+    $("#p-hoja").onclick = () => ir("hoja", {k: h.hoja});
+    return;
+  }
+  const l = cambiables(v).filter(x => /^(corte|cristal)/.test(x[0]));
+  $("#pantalla").innerHTML = `<div class="tarjeta"><b>V${v.n}. ${esc(v.tipo.descripcion)}</b><p style="margin:8px 0 4px">Había que verificar:</p><ul style="margin:0 0 0 18px;padding:0">${v.verificar.textos.map(t => `<li>${esc(t)}</li>`).join("")}</ul>
+    <label>Cómo están las medidas de la hoja</label><select id="p-vale">${opc([["", "Elige…"], ["si", "Las medidas valen"], ["no", "No valen: escribo las buenas"]], "")}</select>
+    <div id="p-buenas" hidden><p class="gris" style="margin:12px 0 0">Escribe solo las que cambian.</p>${l.map(x => `<label>${esc(x[1])}: pone ${esc(x[2])}</label><input data-buena="${esc(x[1].replace(/ \(\d+ uds\)$/, ""))}" data-antes="${esc(x[2])}" data-es="${esc(x[0])}" maxlength="60" autocomplete="off"${x[0].startsWith("corte") ? ' inputmode="decimal"' : ""}>`).join("")}</div>
+    <label>Nota (si hace falta)</label><textarea id="p-nota" maxlength="300"></textarea></div>`;
+  $("#abajo").innerHTML = `<button class="boton verde" id="p-guardar">✔ Apuntar y avisar a Valentín</button>`;
+  $("#p-vale").onchange = e => { $("#p-buenas").hidden = e.target.value !== "no"; };
+  $("#p-guardar").onclick = async () => {
+    const vale = $("#p-vale").value, libre = $("#p-nota").value.trim();
+    if (!vale) return alert("Elige si las medidas valen o no.");
+    const puestas = vale === "no" ? [...document.querySelectorAll("[data-buena]")].filter(i => i.value.trim()) : [];
+    const mala = puestas.find(i => i.dataset.es.startsWith("corte") && !(Number(i.value.trim().replace(",", ".")) > 0));
+    if (mala) { alert("La medida tiene que ser un número, en milímetros."); mala.focus(); return; }
+    if (vale === "no" && !puestas.length && !libre) return alert("Escribe cuáles son las medidas buenas, o explícalo en la nota.");
+    const nota = [...puestas.map(i => `${i.dataset.buena}: ${i.dataset.antes} → ${i.value.trim()}`), libre].filter(Boolean).join("; ");
+    if (nota.length > 500) return alert("Es demasiado largo para enviarlo de una vez. Escribe solo las medidas más importantes.");
+    const b = $("#p-guardar"); b.disabled = true; b.textContent = "Enviando…";
+    const cambio = {id: aleatorio(16), trabajo: v.n, k: "verificado:" + v.verificar.clave, que: "Verificado y hecho", antes: "",
+      ahora: vale === "si" ? "Las medidas valen" : "No valen", nota, huella: g.huella};
+    await mandarCambio(h, cambio, "");
+    if (vista.p === "verificar") ir("verificar", {k: h.hoja, trabajo: v.n, hecho: cambio});
+  };
 }
 
 // Cómo instalar la app en otro móvil, dentro de «Administrar» (14-12-2026, Valentín: «necesito que dentro del boton
@@ -657,7 +967,7 @@ function pintarAdmin() {
         <span class="gris">${m.desde ? " · desde " + esc(fecha(m.desde)) : ""}${m.visto ? " · última vez " + esc(fecha(m.visto)) : ""}</span>
         ${m.permiso === "pendiente" ? `<div class="gris" style="margin-top:6px">${esV4() ? `ID ${esc(m.id)} · código válido 10 minutos:` : "Dile este código:"}</div><div class="codigo">${esc(m.codigo || "—")}</div>
            <div class="fila"><button class="boton verde" data-dar="${esc(m.id)}">✔ Dar permiso</button><button class="boton rojo" data-negar="${esc(m.id)}">✕ No</button></div>`
-        : m.id === yo ? "" : m.permiso === "si" ? `<button class="boton rojo" data-negar="${esc(m.id)}">Quitar permiso</button>`
+        : m.id === yo ? "" : m.permiso === "si" ? `${m.hojas === undefined || m.admin ? "" : `<label class="casilla"><input type="checkbox" data-hojas="${esc(m.id)}"${m.hojas ? " checked" : ""}> 🛠️ Ve las hojas de trabajo del taller</label>`}<button class="boton rojo" data-negar="${esc(m.id)}">Quitar permiso</button>`
         : `<button class="boton claro" data-dar="${esc(m.id)}">Volver a dar permiso</button>`}</div>`).join("");
   $("#pantalla").innerHTML = `<div class="tarjeta"><b>Quién puede usar la app</b>${lista}</div>` + tarjetaInstalar();
   $("#abajo").innerHTML = `<button class="boton claro" id="b-refrescar">🔄 Actualizar la lista</button>`;
@@ -684,6 +994,13 @@ function pintarAdmin() {
   enlazarInstalar();
   document.querySelectorAll("[data-dar]").forEach(b => b.onclick = () => cambiar(b.dataset.dar, "si", b));
   document.querySelectorAll("[data-negar]").forEach(b => b.onclick = () => cambiar(b.dataset.negar, "no", b));
+  document.querySelectorAll("[data-hojas]").forEach(c => c.onchange = async () => {  // quién ve las hojas del taller (25-12-2026)
+    c.disabled = true;
+    const x = await pedirBuzon({accion: "admin_hojas", otro: c.dataset.hojas, hojas: c.checked});
+    c.disabled = false;
+    if (!x.ok) { c.checked = !c.checked; return alert("No se ha podido cambiar (" + (x.error || "error") + ")."); }
+    const m = moviles.find(y => y.id === c.dataset.hojas); if (m) m.hojas = c.checked;
+  });
   $("#b-refrescar").onclick = async () => {
     const b = $("#b-refrescar"); b.disabled = true; b.textContent = "Actualizando…";
     const ok = await mirarSolicitudes(false);
@@ -719,7 +1036,7 @@ function pintarLista() {
   $("#titulo").textContent = "POLCO";
   const quien = localStorage.getItem(QUIEN) || "";
   $("#pantalla").innerHTML =
-    tarjetaEquipo() + (esAdmin() && pendientes.length ? `<div class="aviso" id="b-ver-solicitudes">🔔 ${pendientes.map(m => `Nueva solicitud de permiso: <b>${esc(m.nombre || "sin nombre")}</b> · código <b>${esc(m.codigo || "?")}</b>`).join("<br>")}<br><u>Abrir «Administrar»</u></div>` : "") +
+    tarjetaHojas() + tarjetaEquipo() + (esAdmin() && pendientes.length ? `<div class="aviso" id="b-ver-solicitudes">🔔 ${pendientes.map(m => `Nueva solicitud de permiso: <b>${esc(m.nombre || "sin nombre")}</b> · código <b>${esc(m.codigo || "?")}</b>`).join("<br>")}<br><u>Abrir «Administrar»</u></div>` : "") +
     (esAdmin() ? `<h3 style="margin:14px 4px 6px">Mis obras</h3>` : "") +
     `<p class="gris" style="margin:2px 4px 10px">Medidas de <b>${esc(quien)}</b> · <a href="#" id="b-cambiar-quien" style="color:var(--suave)">cambiar</a>` +
     (hayBuzon() ? ` · <a href="#" id="b-tengo-codigo" style="color:var(--suave)">Tengo un código</a>` : "") + `</p>` +
@@ -738,6 +1055,7 @@ function pintarLista() {
   };
   if ($("#b-tengo-codigo")) $("#b-tengo-codigo").onclick = e => { e.preventDefault(); ir("codigo"); };
   if ($("#b-ver-solicitudes")) $("#b-ver-solicitudes").onclick = () => ir("admin");
+  if ($("#b-hojas")) $("#b-hojas").onclick = () => { ir("hojas"); mirarHojas(); };
   enlazarEquipo();
   // borrar una obra desde la lista (07-12-2026, Valentín: «que se puedan eliminar … poner un boton»)
   document.querySelectorAll("[data-borrar]").forEach(b => b.onclick = e => {
@@ -832,7 +1150,7 @@ function pintarObra() {
 // Hueco: lo mismo que se elige en el programa del ordenador (07-12-2026, Valentín: «necesito que se pueda elegir lo
 // mismo que en la aplicación polco de windows» → «botones y todo lo de cada ventana»), sin precios: los pone el
 // ordenador al recoger la obra. Pasos como en el ordenador: 1 ventana o puerta, 2 color y cristal, 3 lo que se añade
-// (pieza pegada, tapajuntas, enmarcado), 4 herrajes y colocación.
+// (pieza pegada, tapajuntas, enmarcado), 4 herrajes, 5 mano de obra.
 const conBisagras = t => !!t && ["ventana", "puerta", "vaivén"].includes(t.clase) && t.hojas === 1 && !/-V1(P|OS)$/.test(t.codigo || "");  // ventanillo de apertura superior: bisagras abajo (18-12-2026)
 const conManecilla = t => !!t && ["ventana", "puerta", "vaivén"].includes(t.clase) && t.hojas >= 2;
 const conAbre = t => !!t && (t.clase === "puerta" || (t.clase === "ventana" && !t.apertura));
@@ -847,15 +1165,40 @@ const nuevoEnmarcado = () => ({perfil: ((DATOS.perfiles_union || []).find(x => x
                                vista: "", lados: LADOS.map(([k]) => k)});
 function completarHueco(h) {  // huecos guardados antes de esto: con los valores de siempre del ordenador
   const d = {apertura: "practicable", bisagras: "izq", manecilla: "der", abre: "dentro", cristal: null, junquillo: "", marco: "", hoja: "", cojinete: "", viento_ok: false, opcion_herraje: "", reticula: null,
-             herrajes_auto: true, colocacion: 0, accesorios: [], tapajuntas: null, enmarcado: null, anexos: []};
+             herrajes_auto: true, horas: "", colocacion: "", accesorios: [], tapajuntas: null, enmarcado: null, anexos: []};
+  if (!+h.colocacion && !h.colocacion_mano) h.colocacion = "";  // antes, 0 era «sin escribir»: ahora sale calculada (23-12-2026)
   for (const k in d) if (h[k] === undefined) h[k] = JSON.parse(JSON.stringify(d[k]));
   return h;
+}
+// Tiempo de colocación por unidad, de todos los operarios juntos: la misma cuenta que calculo.minutos_colocacion
+function minutosColocacion(h) {
+  const T = DATOS.colocacion; if (!T) return 0;
+  const n = x => Math.max(0, +x || 0) / 1000;
+  let total = 0;
+  for (const [cod, m] of [[h.tipo, h.medidas || {}], ...(h.anexos || []).map(a => [a.tipo, a])]) {
+    const t = tipoDe(cod); if (!t) continue;
+    const clave = cod.endsWith("-TL1") ? "tapaluz" : cod.endsWith("-PH") ? "hoja" : t.clase, [fijo, por] = T[clave] || T.ventana;
+    const ancho = n(m.B) + n(m.B1), alto = n(m.A) + n(m.A1);
+    total += fijo + por * (clave === "barandilla" ? Math.hypot(ancho, t.medidas.includes("D") ? n(m.D) : 0) : ancho * alto);
+  }
+  if (h.enmarcado?.perfil && tipoDe(h.tipo)?.clase !== "enmarcado") total += T.enmarcado[0] + T.enmarcado[1] * n(h.medidas?.A) * n(h.medidas?.B);
+  return Math.floor(total / 15 + 0.5) * 15;
+}
+const horasTxt = x => String(Math.round(x * 100) / 100).replace(".", ",");
+function pintarColocacion(h) {  // vacía = calculada; escrita = a mano
+  const i = document.querySelector('[data-k="colocacion"]'), nota = $("#nota-colocacion"); if (!i || !nota) return;
+  const auto = minutosColocacion(h) / 60, mano = h.colocacion !== "";
+  i.placeholder = horasTxt(auto);
+  nota.textContent = mano ? `Puestas a mano${+h.colocacion ? ", de todos los operarios juntos" : ": con 0 no se cobra la colocación"}. Calculadas serían ${horasTxt(auto)} h.`
+    : auto ? `Calculadas: ${horasTxt(auto)} h, de todos los operarios juntos (estimado). Escribe otras si quieres.` : "Escríbelas si hay que colocarlo.";
+  $("#b-colocacion-auto").hidden = !mano;
 }
 function extrasHueco(h) {  // lo que se ve en la lista de huecos
   const x = [];
   if (h.cristal) x.push(h.cristal.composicion || h.cristal.codigo);
   if (h.marco) x.push(`marco ${h.marco}`);
   if (h.hoja) x.push(`hoja ${h.hoja}`);
+  if (h.marco_inferior) x.push(h.marco_inferior === "umbral" ? "umbral bajo" : "marco inferior");
   if (h.fijo_lado === "izq" && conFijoLado(tipoDe(h.tipo))) x.push("fijo a la izquierda");
   if (h.cristal && h.reticula?.ancho) x.push(`retícula ${h.reticula.ancho} mm`);
   if (h.anexos?.length) x.push(`+${h.anexos.length} pieza${h.anexos.length === 1 ? "" : "s"} pegada${h.anexos.length === 1 ? "" : "s"}`);
@@ -877,10 +1220,10 @@ function camposMarco(t, h) {
 // Hoja elegida a mano, como en el ordenador (18-12-2026, Valentín: «para la hoja el perfil con junquillo incorporado»).
 // Vacío = la del libro.
 function camposHoja(t, h) {
-  const hs = conElGuardado((t && t.perfiles_hoja) || [], h.hoja);
+  const hs = opcionesHoja(t, h);
   if (hs.length < 2) return "";
-  const libro = (hs.find(x => x.texto.includes("(el del libro)")) || hs[0]).codigo;
-  return `<label>Tipo de hoja</label><select data-k="hoja">${opc(hs.map(x => [x.codigo, x.texto]), h.hoja || libro)}</select>`;
+  const libro = (hs.find(x => x[1].includes("(el del libro)")) || hs[0])[0];
+  return `<label>Tipo de hoja</label><select data-k="hoja">${opc(hs, h.hoja || libro)}</select>`;
 }
 const sinJunquillo = (t, h) => !!((t && t.perfiles_hoja) || []).find(x => x.codigo === h.hoja && x.quita_junquillo);
 // Sentido de apertura: los mismos desplegables que el ordenador. pre = prefijo del campo (pieza pegada: "a3.")
@@ -892,6 +1235,7 @@ function camposSentido(t, x, pre) {
   if (conFijoLado(t)) s += `<label>Fijo lateral (visto desde dentro)</label><select data-k="${pre}fijo_lado">${opc([["der", "a la derecha"], ["izq", "a la izquierda"]], fijoIzq(x) ? "izq" : "der")}</select>`;
   if (conManecilla(t)) s += `<label>Manecilla en la hoja (visto desde dentro)</label><select data-k="${pre}manecilla">${opc([["der", "de la derecha"], ["izq", "de la izquierda"]], x.manecilla === "izq" ? "izq" : "der")}</select>`;
   if (conAbre(t)) s += `<label>Abre hacia</label><select data-k="${pre}abre">${opc([["dentro", "dentro"], ["fuera", "fuera"]], x.abre === "fuera" ? "fuera" : "dentro")}</select>`;
+  if (marcosInf(t).length) s += `<label>Marco inferior</label><select data-k="${pre}marco_inferior">${opcionesMarcoInf(t, x)}</select>`;
   return s;
 }
 // Cristal: tipo → color/acabado → composición. pieza = true: con «El mismo que la pieza 1»
@@ -904,8 +1248,9 @@ function camposCristal(c, pre, pieza, propio, t, x) {  // t, x: el tipo y el tra
   if (c && modo !== "igual") {
     s += `<label>Color / acabado</label><select data-k="${pre}cri-acab">` + opcionesConMotivo(valoresCristal(C.filter(q => q.tipo === c.tipo), "acabado", t, x), c.acabado, t) + `</select>` +
          `<label>Composición (mm)</label><select data-k="${pre}cri-comp">` + opcionesConMotivo(C.filter(q => q.tipo === c.tipo && q.acabado === c.acabado).map(q => [q.codigo, q.composicion, motivoCristal(t, x, q, tope)]), c.codigo, t) + `</select>`;
-    const mal = llevaCristal(t) ? motivoCristal(t, x, datosCristal(c), tope) : "";
-    if (mal) s += `<div class="aviso">⚠ Este cristal no vale en ${esc(t.codigo)} (${esc(mal)}).</div>`;
+    const consejo = consejoCristal(t, x, datosCristal(c)), mal = llevaCristal(t) ? motivoCristal(t, x, datosCristal(c), tope) : "";
+    if (consejo) s += `<div class="aviso">⚠ ${esc(consejo)}</div>`;
+    else if (mal) s += `<div class="aviso">⚠ Este cristal no vale en ${esc(t.codigo)} (${esc(mal)}).</div>`;
   }
   return s;
 }
@@ -939,8 +1284,9 @@ function aLaMenor(h) {
 function camposMedidas(t, x, pre, forma = "") {
   const n = nombresMedidas(t), ms = medidasDe(t);
   if (forma === "inclinado") Object.assign(n, {A: "Alto a la izquierda (mm)", A2: "Alto a la derecha (mm)"}), ms.splice(2, 0, "A2");
-  const fijas = forma === "descuadrado" ? ["A", "B"] : [];
-  const campo = k => `<div><label>${esc(n[k] || k)}</label><input class="num" type="number" min="0" inputmode="numeric" data-k="${pre}m.${k}" value="${x[k] || ""}" placeholder="${k === "N" ? "nº" : "mm"}"${fijas.includes(k) ? ` readonly style="background:#eee" title="Sale solo: la medida menor del hueco"` : ""}></div>`;
+  if (t?.fijas) [x.B, x.A] = t.fijas;  // soportes solares: módulo de medida fija
+  const fijas = forma === "descuadrado" || t?.fijas ? ["A", "B"] : [];
+  const campo = k => `<div><label>${esc(n[k] || k)}</label><input class="num" type="number" min="0" inputmode="numeric" data-k="${pre}m.${k}" value="${x[k] || ""}" placeholder="${k === "N" || k === "M" ? "nº" : "mm"}"${fijas.includes(k) ? ` readonly style="background:#eee" title="Sale solo: la medida menor del hueco"` : ""}></div>`;
   const conForma = !pre && CLASES_FORMA.includes(t?.clase);
   const nh = {BA: "Ancho arriba (mm)", BB: "Ancho abajo (mm)", AI: "Alto a la izquierda (mm)", AD: "Alto a la derecha (mm)"};
   const campoT = (k, nom) => `<div><label>${nom}</label><input class="num" type="number" min="0" inputmode="numeric" data-k="${pre}m.${k}" value="${x[k] || ""}" placeholder="${k === "HT" ? "mm" : "0"}"></div>`;
@@ -983,7 +1329,7 @@ function pintarHueco() {
     const con_cristal = pideCristal(t, h) || !!h.cristal;
     const series = ordenSeries(unicos(DATOS.tipos.filter(x => clases.includes(x.clase)).map(x => x.serie)));
     const tipos = DATOS.tipos.filter(x => x.serie === t.serie && clases.includes(x.clase));
-    const colores = clave === "precercos" ? ["BRUTO", ...DATOS.colores.filter(c => c !== "BRUTO")] : DATOS.colores;
+    const colores = clave === "precercos" || clave === "soportes" ? ["BRUTO", ...DATOS.colores.filter(c => c !== "BRUTO")] : DATOS.colores;
     if (!colores.includes(h.color)) colores.unshift(h.color);
     const ms = medidasDe(t);
     if (!CLASES_FORMA.includes(t.clase) || (h.forma === "inclinado" && t.clase !== "fijo")) h.forma = "";
@@ -997,7 +1343,7 @@ function pintarHueco() {
     // 1 · ventana o puerta. Tipo de marco y tipo de hoja antes de la apertura / «Abre hacia», como en el ordenador
     // (18-12-2026, Valentín: «no se si quizas es mejor ponerlo el tipo de marco y el tipo de hoja encima de abre hacia»)
     html += `<div class="tarjeta">${cab(titulo)}` +
-      (series.length > 1 || clave !== "herrajes" ? `<label>Serie</label><select data-k="serie"${SERIES_PREFERIDAS.includes(t.serie) ? ` style="color:${COLOR_GUSTAVO}"` : ""}>${opcionesSeries(series, t.serie)}</select>` : "") +
+      (series.length > 1 || clave !== "herrajes" ? `<label>Serie</label><select data-k="serie"${seriesPreferidas().includes(t.serie) ? ` style="color:${COLOR_GUSTAVO}"` : ""}>${opcionesSeries(series, t.serie)}</select>` : "") +
       (tipos.length > 1 ? `<label>Tipo</label><select data-k="tipo">${opc(tipos.map(x => [x.codigo, `${x.descripcion} (${x.codigo})`]), h.tipo)}</select>` : "") +
       `<div class="gris" style="margin-top:6px">${esc(t.titulo)}</div>` +
       camposMarco(t, h) + camposHoja(t, h) + camposSentido(t, h, "") + camposMedidas(t, h.medidas, "", h.forma || "") +
@@ -1027,7 +1373,7 @@ function pintarHueco() {
           return `<div class="anexo"><div class="anexo-cab"><b>Pieza ${i + 2}</b><button type="button" class="quitar" data-quitar-anexo="${i}">✕ Quitar</button></div>` +
             `<div class="fila"><div><label>Va</label><select data-k="${pre}donde">${opc(Object.entries(DONDE), a.donde)}</select></div>` +
             `<div><label>de la pieza</label><select data-k="${pre}junto">${opc(Array.from({length: i + 1}, (_, n) => [String(n), String(n + 1)]), String(a.junto))}</select></div></div>` +
-            `<label>Serie</label><select data-k="${pre}serie"${SERIES_PREFERIDAS.includes(ta.serie) ? ` style="color:${COLOR_GUSTAVO}"` : ""}>${opcionesSeries(unicos(DATOS.tipos.map(x => x.serie)), ta.serie)}</select>` +
+            `<label>Serie</label><select data-k="${pre}serie"${seriesPreferidas().includes(ta.serie) ? ` style="color:${COLOR_GUSTAVO}"` : ""}>${opcionesSeries(unicos(DATOS.tipos.map(x => x.serie)), ta.serie)}</select>` +
             `<label>Tipo</label><select data-k="${pre}tipo">${opc(DATOS.tipos.filter(x => x.serie === ta.serie).map(x => [x.codigo, `${x.descripcion} (${x.codigo})`]), a.tipo)}</select>` +
             camposSentido(ta, a, pre) + camposMedidas(ta, a, pre) +
             `<label>Alineada por</label><select data-k="${pre}alinear">${opc(lateral ? [["arriba", "arriba"], ["abajo", "abajo (suelo)"]] : [["izquierda", "la izquierda"], ["derecha", "la derecha"]], a.alinear)}</select>` +
@@ -1059,15 +1405,19 @@ function pintarHueco() {
       } else if (piezas) html += `<button type="button" class="boton claro" id="b-enm">＋ Añadir enmarcado de tubo</button>`;
       html += `</div>`;
     }
-    // 4 · herrajes y colocación
-    html += `<div class="tarjeta">${cab(clave === "herrajes" ? "Herrajes" : "Herrajes y colocación")}` +
+    // 4 · herrajes y 5 · mano de obra, aparte (23-12-2026, Valentín: «pon primero herrajes y despues mano de obra»)
+    html += `<div class="tarjeta">${cab("Herrajes")}` +
       (suelto || !herrajesSolos(t, h, h.medidas) ? "" : `<label class="casilla"><input type="checkbox" data-k="herrajes_auto"${h.herrajes_auto !== false ? " checked" : ""}> Poner solos los herrajes, gomas y cepillos del PDF de Alucan</label>`) +
-      `<label>Horas de colocación (por unidad)</label><input class="num" type="text" inputmode="decimal" data-k="colocacion" value="${+h.colocacion ? String(h.colocacion).replace(".", ",") : ""}" placeholder="0">` +
       `<label>${clave === "herrajes" ? "Herrajes" : "Otros herrajes y accesorios (a mano)"}</label>` +
       `<input id="acc-q" placeholder="🔍 Escribe para buscar: kit, escuadra, cierre, goma…" autocomplete="off"><div id="acc-res" class="resultados" hidden></div>` +
       h.accesorios.map((a, i) => `<div class="acc"><div class="info"><b>${esc(a.codigo)}</b> ${esc(a.descripcion)} <span class="gris">${esc(a.color)}</span></div>` +
         `<input class="num" type="text" inputmode="decimal" data-k="acc.${i}" value="${String(a.cantidad).replace(".", ",")}"><span class="gris">${esc(a.unidad)}</span>` +
         `<button type="button" class="quitar" data-quitar-acc="${i}">✕</button></div>`).join("") + `</div>`;
+    html += `<div class="tarjeta">${cab("Mano de obra")}` +
+      `<label>Horas de taller (por unidad)</label><input class="num" type="text" inputmode="decimal" data-k="horas" value="${h.horas === "" ? "" : horasTxt(+h.horas || 0)}" placeholder="calculadas">` +
+      `<div class="gris">Vacía = las calcula el ordenador al recoger la obra. Las de transporte también, con la dirección.</div>` +
+      `<label>Horas de colocación (por unidad)</label><input class="num" type="text" inputmode="decimal" data-k="colocacion" value="${h.colocacion === "" ? "" : horasTxt(+h.colocacion || 0)}">` +
+      `<div class="gris" id="nota-colocacion"></div><button type="button" class="boton claro" id="b-colocacion-auto" hidden>↺ Automático</button>` + `</div>`;
     html += `<div class="tarjeta"><label style="margin-top:0">Notas</label><textarea data-k="notas" placeholder="Lo que haya que recordar de este trabajo">${esc(h.notas)}</textarea></div>` +
       (nuevo ? "" : `<button class="boton rojo" id="b-quitar">Quitar este trabajo</button>`);
     const y = window.scrollY;
@@ -1090,6 +1440,7 @@ function pintarHueco() {
     const tj = h.tapajuntas; if (!tj) return [];
     let tramos = [];
     try {
+      if (tj.auto) tj.quitados = tramosBajoPuerta(piezasHueco());  // puertas sin el de abajo, como el ordenador (23-12-2026)
       const ver = () => tramosTJ(piezasHueco(), ladosTJ({tapajuntas: tj}));
       tramos = ver();
       if (Array.isArray(tj.lados) && tj.lados.length < 4) {
@@ -1101,6 +1452,7 @@ function pintarHueco() {
   };
   const ponerTramo = (n, poner) => {
     const tj = h.tapajuntas; if (!tj) return;
+    delete tj.auto;  // elegidos a mano: ya no se cambian solos
     const q = new Set((tj.quitados || []).map(Number));
     if (poner) q.delete(n); else q.add(n);
     tj.quitados = [...q].sort((a, b) => a - b);
@@ -1110,12 +1462,14 @@ function pintarHueco() {
     const L = tipoDe(tipo)?.limite; if (!L || !(+m.A > 0) || !(+m.B > 0)) return "";
     const an = L.ancho[0] * m.B + L.ancho[1], al = L.alto[0] * m.A + L.alto[1];
     if (L.medidas.some(([a, h]) => an <= a && al <= h)) return "";
-    return `<div class="aviso">⚠ La hoja sale de ${Math.round(an)} × ${Math.round(al)} mm y Alucansa da como máximo ${esc(L.texto)}. Se puede guardar; consúltalo antes de fabricar.</div>`;
+    return `<div class="aviso">⚠ La hoja sale de ${Math.round(an)} × ${Math.round(al)} mm y Alucansa ${L.recomendado ? "recomienda" : "da"} como máximo ${esc(L.texto)}. Se puede guardar; queda PROVISIONAL hasta que se escriba en el ordenador quién lo ha validado.</div>`;
   };
   const pintarDibujo = () => {
+    pintarColocacion(h);
+    if (h.tapajuntas?.auto) tramosHueco();  // antes de dibujar: en las puertas, sin el de abajo
     const caja = $("#dib"); if (!caja || caja.hidden) return;
     const t = tipoDe(h.tipo);
-    actual = {...h.medidas, forma: h.forma, bisagras: h.bisagras, manecilla: h.manecilla, abre: h.abre, apertura: h.apertura, tapajuntas: h.tapajuntas, enmarcado: h.enmarcado, marco: h.marco, hoja: h.hoja, fijo_lado: h.fijo_lado};
+    actual = {...h.medidas, forma: h.forma, bisagras: h.bisagras, manecilla: h.manecilla, abre: h.abre, apertura: h.apertura, tapajuntas: h.tapajuntas, enmarcado: h.enmarcado, marco: h.marco, hoja: h.hoja, fijo_lado: h.fijo_lado, marco_inferior: h.marco_inferior};
     const anexos = (h.anexos || []).filter(a => tipoDe(a.tipo)).map(a => ({tipo: tipoDe(a.tipo), m: a, donde: a.donde, junto: a.junto, alinear: a.alinear}));
     let svg = "";
     try { svg = dibujoVistas(t, actual, Math.min(560, caja.clientWidth || 340) / 2 + 20, anexos); } catch (e) { svg = ""; }
@@ -1158,7 +1512,12 @@ function pintarHueco() {
       return true;
     }
     if (k === "cantidad") { h.cantidad = Math.max(1, Math.round(+v || 1)); return false; }
-    if (k === "colocacion") { h.colocacion = Math.max(0, +String(v).replace(",", ".") || 0); return false; }
+    if (k === "horas") { h.horas = String(v).trim() === "" ? "" : Math.max(0, +String(v).replace(",", ".") || 0); return false; }
+    if (k === "colocacion") {
+      if (String(v).trim() === "") { h.colocacion = ""; delete h.colocacion_mano; }
+      else { h.colocacion = Math.max(0, +String(v).replace(",", ".") || 0); h.colocacion_mano = true; }
+      return false;
+    }
     if (["ubicacion", "notas"].includes(k)) { h[k] = v; return false; }
     if (k === "marco") {
       const ms = tipoDe(h.tipo)?.marcos || [], libro = ms.find(x => x.texto.includes("(el del libro)"))?.codigo;
@@ -1169,6 +1528,7 @@ function pintarHueco() {
       h.hoja = v === libro ? "" : v; return true;
     }
     if (k === "fijo_lado") { cambiarFijoLado(tipoDe(h.tipo), h, v); return true; }  // y las bisagras con él (21-12-2026)
+    if (k === "marco_inferior") { ponerMarcoInf(h, v); return true; }  // vuelve a dibujar (23-12-2026)
     if (["apertura", "abre"].includes(k)) { h[k] = v; return true; }  // cambian qué cristal y qué junquillo caben
     if (["color", "cojinete", "junquillo", "bisagras", "manecilla", "herrajes_auto", "viento_ok", "opcion_herraje"].includes(k)) { h[k] = v; return false; }
     if (k.startsWith("cri-")) { h.cristal = leerCristal(h.cristal, k, v, tipoDe(h.tipo), h); return true; }
@@ -1187,6 +1547,7 @@ function pintarHueco() {
       const a = h.anexos[+m[1]], q = m[2];
       if (q === "serie") { a.tipo = DATOS.tipos.find(x => x.serie === v).codigo; limpiarPieza(a, tipoDe(a.tipo)); return true; }
       if (q === "tipo") { a.tipo = v; limpiarPieza(a, tipoDe(v)); return true; }
+      if (q === "marco_inferior") { ponerMarcoInf(a, v); return true; }
       if (q === "apertura" || q === "abre") { a[q] = v; return true; }
       if (q.startsWith("m.")) { a[q.slice(2)] = Math.round(+v || 0); return false; }
       if (q === "junto") { a.junto = +v; return false; }
@@ -1203,8 +1564,8 @@ function pintarHueco() {
       const nueva = CATEGORIAS.find(c => c[0] === b.dataset.cat);
       if (nueva === cat) return;
       cat = nueva; tocado = true; cambiaTipo(primerTipo(cat[2]).codigo);
-      if (cat[0] === "precercos" && h.color === "BLANCO") h.color = "BRUTO";
-      if (cat[0] !== "precercos" && h.color === "BRUTO") h.color = "BLANCO";
+      if ((cat[0] === "precercos" || cat[0] === "soportes") && h.color === "BLANCO") h.color = "BRUTO";
+      if (cat[0] !== "precercos" && cat[0] !== "soportes" && h.color === "BRUTO") h.color = "BLANCO";
       if (cat[0] === "herrajes") h.medidas = {};
       dibujar();
     });
@@ -1222,9 +1583,10 @@ function pintarHueco() {
       dibujar();
     });
     document.querySelectorAll("[data-quitar-acc]").forEach(b => b.onclick = () => { h.accesorios.splice(+b.dataset.quitarAcc, 1); dibujar(); });
+    document.getElementById("b-colocacion-auto").onclick = () => { h.colocacion = ""; delete h.colocacion_mano; tocado = true; dibujar(); };
     const clic = (id, f) => { const b = document.getElementById(id); if (b) b.onclick = () => { f(); dibujar(); }; };
     clic("b-pieza", nuevaPieza);
-    clic("b-tj", () => h.tapajuntas = {perfil: ((DATOS.tapajuntas || [])[0] || {}).codigo || "J0212", cara: "exterior", lados: LADOS.map(([k]) => k), quitados: []});
+    clic("b-tj", () => h.tapajuntas = {perfil: ((DATOS.tapajuntas || [])[0] || {}).codigo || "J0212", cara: "interior", lados: LADOS.map(([k]) => k), quitados: [], auto: true});
     clic("b-quitar-tj", () => h.tapajuntas = null);
     clic("b-enm", () => h.enmarcado = nuevoEnmarcado());
     clic("b-quitar-enm", () => h.enmarcado = null);
@@ -1335,7 +1697,7 @@ async function enviar(o) {
 }
 
 $("#visor").onclick = () => $("#visor").hidden = true;
-$("#b-volver").onclick = () => vista.p === "hueco" ? ir("obra", {id: vista.id}) : vista.p === "ajena" ? ir("persona", {k: vista.k}) : ir("lista");
+$("#b-volver").onclick = () => vista.p === "hueco" ? ir("obra", {id: vista.id}) : vista.p === "ajena" ? ir("persona", {k: vista.k}) : ["cambio", "verificar"].includes(vista.p) ? ir("hoja", {k: vista.k}) : vista.p === "hoja" ? ir("hojas") : ir("lista");
 $("#b-admin").onclick = () => { ir("admin"); mirarSolicitudes(false).then(() => { if (vista.p === "admin") pintar(); }); };
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") comprobarPermiso(true); });
 
@@ -1348,6 +1710,7 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
     try { DATOS = JSON.parse(localStorage.getItem("polco_movil_datos")); } catch { DATOS = null; }
   }
   if (!DATOS) { $("#pantalla").innerHTML = `<div class="aviso">No se han podido cargar los tipos de ventana. Abre esta página una vez con internet.</div>`; return; }
+  await cargarHojas();
   pintar();
   mirarPermiso();
   if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("movil_sw.js").catch(() => {});
