@@ -5,8 +5,9 @@ const eur = () => "";
 const m2t = n => (+n || 0).toLocaleString("es-ES", {maximumFractionDigits: 3});  // «2,28 m²» con coma (06-12-2026)
 const medidasDib = v => ({...v.medidas, ...(v.hueco ? {forma: "descuadrado", AI: v.hueco.alto_izq, AD: v.hueco.alto_der, BA: v.hueco.ancho_arriba, BB: v.hueco.ancho_abajo} : {}), bisagras: v.bisagras, manecilla: v.manecilla, abre: v.abre, apertura: v.apertura_clave || v.apertura, tapajuntas: v.tapajuntas, enmarcado: v.enmarcado, marco: v.marco, hoja: v.hoja, hoja_inc: v.hoja_junquillo_incorporado, fijo_lado: v.fijo_lado, marco_inferior: v.marco_inferior});
 const anexosDe = r => (r.anexos || []).map(a => ({tipo: a.tipo, m: {...a.medidas, bisagras: a.bisagras, manecilla: a.manecilla, abre: a.abre, apertura: a.apertura_clave || a.apertura, marco: a.marco, fijo_lado: a.fijo_lado, marco_inferior: a.marco_inferior}, donde: a.donde, junto: a.junto, alinear: a.alinear}));
-const sinCristal = v => (!v.cristal.descripcion && SIN_CRISTAL_CLASES.includes(v.tipo.clase)) ||
-  (!v.cristales.length && (v.notas_cristal || []).some(n => n.startsWith("Sin cristal")));
+const notaSinCristal = n => /^(Pieza \d+[^:]*: )?Sin cristal/.test(n);
+const sinCristal = v => !v.cristales.length && ((!v.cristal.descripcion && SIN_CRISTAL_CLASES.includes(v.tipo.clase)) ||
+  (v.notas_cristal || []).some(notaSinCristal));
 const SIN_CRISTAL_CLASES = ["precerco", "remate", "reja", "persiana", "mosquitero", "enmarcado", "herrajes", "celosía", "soporte"];  // no llevan cristal
 const esSuelto = t => ["cristal", "herrajes"].includes(t?.clase);
 const textoReticula = v => v.reticula?.ancho && (v.reticula.horizontales || v.reticula.verticales) ?
@@ -14,7 +15,7 @@ const textoReticula = v => v.reticula?.ancho && (v.reticula.horizontales || v.re
 const LADO = {derecha:"a la derecha", izquierda:"a la izquierda", arriba:"encima", abajo:"debajo"};
 function textoCristal(r) {
   if (!r.cristales.length) return `${m2t(r.m2)} m²`;
-  return r.cristales.map(p => `${p.uds} × ${mm(p.ancho)} × ${altoCristal(p)}`).join(" + ") + ` = ${m2t(r.m2)} m² por unidad`;
+  return r.cristales.map(p => `${p.uds} × ${mm(p.ancho)} × ${altoCristal(p)}${p.estado === "no cabe" ? " (NO CABE: no pedir)" : p.estado ? " (por confirmar)" : ""}`).join(" + ") + ` = ${m2t(r.m2)} m² por unidad`;
 }
 function tablaHerrajes(r, conPrecio) {
   if (!r.accesorios.length) return "";
@@ -26,14 +27,23 @@ function tablaHerrajes(r, conPrecio) {
       `<td class=gris>${a.auto ? (a.origen || (r.tipo?.calculado ? "OPERA" : "PDF")) : "a mano"}${a.nota ? " · " + esc(a.nota) : ""}</td></tr>`).join("") + "</table>";
 }
 // Medidas del cristal en una tabla propia en la hoja de trabajo (Valentín, 06-12-2026: «no veo las medidas del cristal»)
+// Cada cristal lleva su «estado» (27-12-2026): el que no cabe sale tachado y con «NO PEDIR»; el que está por confirmar, avisado. En un
+// conjunto, cada uno con el cristal de su pieza (antes salía el de la pieza 1 en todos).
+const estadoCristal = p => p.estado === "no cabe" ? `<b style="color:#c00">NO PEDIR: no cabe en la hoja. Medirlo con la hoja montada</b>` :
+  p.estado ? `<b style="color:#c00">Por confirmar: medirlo antes de pedirlo</b>` : "";
+const siNoCabe = (p, t) => p.estado === "no cabe" ? `<s style="color:#c00">${t}</s>` : t;
+const nombreCristal = (v, p) => (p.cristal ?? v.cristal.descripcion) || (p.cristal_propio ? "— esta pieza, sin cristal —" : "— sin elegir —");
+// Las unidades, siempre las del total; con varias unidades del trabajo se dice también cuántas lleva cada una (27-12-2026)
+const porCada = (v, p) => v.cantidad > 1 ? `${p.uds} por ${v.anexos?.length ? "conjunto" : "unidad"}` : "";
+const holguraCristal = v => { const h = [...new Set(v.cristales.map(p => p.holgura || 0))]; return h.length === 1 && h[0] ? ` (${mm(h[0])} mm por lado)` : ""; };
 function tablaCristales(v) {
   if (!v.cristales?.length) return "";
   return `<table style="margin-top:8px"><tr><th>Cristal</th><th class=n>Ancho mm</th><th class=n>Alto mm</th><th class=n>Uds</th><th class=gris>Dónde</th></tr>` +
-    v.cristales.map((p, i) => `<tr data-k="cristal:${i}"><td>${esc(v.cristal.descripcion || "— sin elegir —")}</td><td class=n><b style="font-size:15px">${mm(p.ancho)}</b></td>` +
-      `<td class=n><b style="font-size:15px">${altoCristal(p)}</b>${p.alto2 ? `<br><span class=gris>izq. / der.</span>` : ""}</td><td class=n><b>${p.uds * v.cantidad}</b></td>` +
-      `<td class=gris>${esc(p.donde && p.donde !== "hojas" ? p.donde : "")}</td></tr>` +
+    v.cristales.map((p, i) => `<tr data-k="cristal:${i}"><td>${esc(nombreCristal(v, p))}</td><td class=n><b style="font-size:15px">${siNoCabe(p, mm(p.ancho))}</b></td>` +
+      `<td class=n><b style="font-size:15px">${siNoCabe(p, altoCristal(p))}</b>${p.alto2 ? `<br><span class=gris>izq. / der.</span>` : ""}</td><td class=n><b>${p.uds * v.cantidad}</b>${porCada(v, p) ? `<br><span class=gris>${porCada(v, p)}</span>` : ""}</td>` +
+      `<td class=gris>${[esc(p.donde && p.donde !== "hojas" ? p.donde : ""), estadoCristal(p)].filter(Boolean).join("<br>")}</td></tr>` +
       (p.explica ? `<tr><td colspan=5>${explica(p.explica)}</td></tr>` : "")).join("") +
-    `<tr><td colspan=5 class=gris>Medidas del cristal ya con la holgura (${mm(v.cristales[0].holgura)} mm por lado) · ${m2t(v.m2)} m² por unidad</td></tr></table>`;
+    `<tr><td colspan=5 class=gris>Medidas del cristal ya con la holgura${holguraCristal(v)} · ${m2t(v.m2)} m² por unidad</td></tr></table>`;
 }
 // De dónde sale cada medida, debajo de la pieza (Valentín, 10-12-2026: «desarróllame más las fórmulas, A-38
 // de dónde sale el 38»; «pues así con todo»): en el editor y en la hoja de trabajo
@@ -56,7 +66,12 @@ function avisoVerificar(v) {
   return `<div data-aviso-verif style="border:3px solid ${x.estado ? "#1f8a5b" : "#c00"};padding:6px 10px;margin:8px 0;border-radius:6px">${textoVerif(x.estado)}` +
     (x.estado ? "" : `<ul style="margin:4px 0 4px 18px;padding:0">${x.textos.map(t => `<li>${esc(t)}</li>`).join("")}</ul>Cuando esté verificado y hecho, apúntalo en POLCO con las medidas buenas.`) + `</div>`;
 }
-const avisosFuertes = v => (v.avisos || []).filter(a => /^Techo (sin cristal|con «)|^Techo: cada cristal|^Hueco muy descuadrado|^(Pieza \d+: )?(Barandilla de cristal) por encima/.test(a));
+// El cristal de un trabajo en una línea; en un conjunto, también el de las piezas que llevan el suyo
+const cristalTrabajo = v => [v.cristal.descripcion || "sin cristal", ...(v.anexos || []).flatMap((a, i) => a.cristal_propio && !a.desconocido ? [`pieza ${i + 2}: ${a.cristal?.descripcion || "sin cristal"}`] : [])].join("; ");
+// Trabajos cuyo modelo no está en el programa: en el papel del cliente y en la hoja salen en una lista aparte, nunca se pierden
+const cajaDesconocidos = taller => (resultado.desconocidos || []).map(x => `<div class=bloque style="border:2px solid #c00"><b>${taller ? "V" : ""}${x.n}. ${taller ? `Modelo desconocido: ${esc(x.tipo)}` : "Trabajo por definir"}</b>${x.ubicacion ? " — " + esc(x.ubicacion) : ""}` +
+  (taller ? `<div class="aviso error">⚠️ ${esc(x.texto)}</div>` : `<br>Pendiente de confirmar el modelo. No está incluido en el total.`) + `</div>`).join("");
+const avisosFuertes = v => (v.avisos || []).filter(a => /^(Pieza \d+[^:]*: )?(Techo (sin cristal|con «)|Techo: cada cristal|Hueco muy descuadrado|Barandilla de cristal por encima)/.test(a));
 function medidasTexto(v) {
   const tr = v.tipo?.clase === "fijo" && !v.anexos?.length ? travFijo(v.medidas) : null;
   const txt = medidasTexto0(v);
@@ -90,10 +105,10 @@ function textoPiezas(v, taller) {
   if (!v.anexos?.length) return "";
   const m0 = v.medidas;
   return `<div style="margin:4px 0">Pieza 1: ${taller ? esc(v.tipo.codigo) + " · " + esc(v.tipo.descripcion) : esc(paraCliente(v.tipo.descripcion))}, ${mm(m0.B + m0.B1)} × ${mm(m0.A + m0.A1)}${v.sentido ? ", " + esc(v.sentido) : ""}</div>` +
-    v.anexos.map((a, i) => `<div style="margin:4px 0">Pieza ${i + 2} (${LADO[a.donde] || ""} de la pieza ${a.junto + 1}): ` +
+    v.anexos.map((a, i) => `<div style="margin:4px 0">Pieza ${i + 2} (${LADO[a.donde] || ""} de la pieza ${a.junto + 1}): ` + (a.desconocido ? `<b style="color:#c00">${taller ? `MODELO DESCONOCIDO «${esc(a.tipo.codigo)}»` : "por definir, no incluida en el total"}</b>, ${mm(a.medidas.B + a.medidas.B1)} × ${mm(a.medidas.A + a.medidas.A1)}</div>` :
       `${esc(taller ? a.tipo.descripcion : paraCliente(a.tipo.descripcion))}, serie ${esc(a.tipo.serie)}${taller ? ` (${esc(a.tipo.codigo)}${a.tipo.pagina ? ", pág. " + esc(a.tipo.pagina) : ", calculado"})` : ""}, ` +
       `${esInclinado(a.tipo, a.medidas) ? `${mm(a.medidas.B)} × ${mm(a.medidas.A)} / ${mm(a.medidas.A2)} (arriba inclinado)` : `${mm(a.medidas.B + a.medidas.B1)} × ${mm(a.medidas.A + a.medidas.A1)}`}${a.apertura ? ", " + esc(a.apertura).toLowerCase() : ""}${a.sentido ? ", " + esc(a.sentido) : ""}` +
-      `${a.cristal_propio ? ", cristal: " + esc(a.cristal?.descripcion || "sin cristal") : ""}</div>`).join("");
+      `${a.cristal_propio ? ", cristal: " + esc(a.cristal?.descripcion || "sin cristal") : ""}</div>`)).join("");
 }
 function cabecera(titulo) {
   const a = resultado.ajustes;
@@ -130,7 +145,7 @@ function marcaProvisional(taller) {
     `<div style="font-size:22px;font-weight:bold;letter-spacing:2px">PROVISIONAL</div>` +
     (taller ? `<div style="color:#222">No fabricar lo que dependa de esto hasta verificarlo o resolverlo:<ul style="margin:4px 0 0 18px;padding:0">` +
         pend.map(p => `<li>${p.trabajo ? `V${p.trabajo}: ` : ""}${esc(p.texto)}</li>`).join("") + `</ul></div>`
-      : `<div style="color:#222">Presupuesto pendiente de confirmar ${yTexto([...new Set(pend.map(p => ({precio: "algunos precios", cristal: "algún cristal", barra: "algunas medidas", medida: "algunas medidas", apertura: "algunos perfiles", marco: "algunos perfiles", hoja: "algunos perfiles", tipo: "algunas medidas", materiales: "algunos materiales", rodamiento: "algunos herrajes", peso: "el peso de las hojas", limite: "el tamaño o el peso de las hojas", color: "algunos colores", refuerzo: "algunos refuerzos"})[p.clase] || "algunas medidas"))])}. No es el precio definitivo.</div>`) +
+      : `<div style="color:#222">Presupuesto pendiente de confirmar ${yTexto([...new Set(pend.map(p => ({precio: "algunos precios", cristal: "algún cristal", modelo: "algún modelo", barra: "algunas medidas", medida: "algunas medidas", apertura: "algunos perfiles", marco: "algunos perfiles", hoja: "algunos perfiles", tipo: "algunas medidas", materiales: "algunos materiales", rodamiento: "algunos herrajes", peso: "el peso de las hojas", limite: "el tamaño o el peso de las hojas", color: "algunos colores", refuerzo: "algunos refuerzos"})[p.clase] || "algunas medidas"))])}. No es el precio definitivo.</div>`) +
     `</div>`;
 }
 // La hoja de trabajo entera (con «resultado» y «obra»). El móvil del taller usa este mismo código (25-12-2026, taller.py)
@@ -148,12 +163,12 @@ function hojaHTML() {
       (sinCristal(v) ? "" :
       `Cristal${v.anexos?.some(a => a.cristal_propio) ? " de la pieza 1" : ""}: <b>${esc(v.cristal.descripcion || "sin cristal")}</b>${esc(textoReticula(v))}<br>` +
       (v.cristales.length ? "Medidas del cristal (ancho × alto, con holgura): " + v.cristales.map(p =>
-        `<b>${p.uds * v.cantidad} uds de ${mm(p.ancho)} × ${altoCristal(p)}</b>${p.alto2 ? " (inclinado)" : ""}${p.donde && p.donde !== "hojas" ? " (" + esc(p.donde) + ")" : ""}`).join(" + ") +
-        ` <span class=gris>(holgura ${mm(v.cristales[0].holgura)} mm por lado) · ${m2t(v.m2)} m² por unidad</span>` : `${m2t(v.m2)} m²`) +
+        `<b>${p.uds * v.cantidad} uds de ${siNoCabe(p, `${mm(p.ancho)} × ${altoCristal(p)}`)}</b>${p.estado === "no cabe" ? ` <b style="color:#c00">NO PEDIR</b>` : p.estado ? " (por confirmar)" : ""}${p.alto2 ? " (inclinado)" : ""}${p.donde && p.donde !== "hojas" ? " (" + esc(p.donde) + ")" : ""}`).join(" + ") +
+        ` <span class=gris>(con la holgura${holguraCristal(v)}) · ${m2t(v.m2)} m² por unidad</span>` : `${m2t(v.m2)} m²`) +
       v.notas_cristal.map(n => `<div class=aviso>${esc(n)}</div>`).join("")) +
       avisosFuertes(v).map(a => `<div class="aviso error">⚠️ ${esc(a)}</div>`).join("") +
       (v.limites?.validado ? `<div class=aviso>Validación técnica del tamaño y el peso de la hoja: <b>${esc(v.limites.quien)}</b></div>` : "") +
-      `</div></div></div>${avisoVerificar(v)}${tablaCortes(v)}${tablaCristales(v)}${tablaHerrajes(v, false)}</div>`).join("") +
+      `</div></div></div>${avisoVerificar(v)}${tablaCortes(v)}${tablaCristales(v)}${tablaHerrajes(v, false)}</div>`).join("") + cajaDesconocidos(true) +
     (resultado.lineas.length ? `<div class=bloque><h3 style="margin:0 0 6px">Otros conceptos</h3>` +
       resultado.lineas.map(l => `<div>• ${esc(l.descripcion)}${l.cantidad !== 1 ? ` <span class=gris>× ${String(l.cantidad).replace(".", ",")}</span>` : ""}</div>`).join("") + `</div>` : "") +
     `<div class="bloque corte-opt" style="page-break-before:always"><h3 style="margin:0">Corte optimizado</h3>` +

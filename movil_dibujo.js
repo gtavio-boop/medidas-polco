@@ -59,7 +59,14 @@ function cambiarFijoLado(t, x, lado) {
   x.fijo_lado = nuevo;
   if (t.clase !== "corredera") x.bisagras = x.bisagras === "der" ? "izq" : "der";
 }
+// Un modelo que no está en el programa (27-12-2026): ocupa su sitio con «?», nunca desaparece. Igual que calculo.tipo_desconocido()
+const tipoDesconocido = codigo => ({codigo: String(codigo || "").trim() || "sin modelo", serie: "", titulo: "", descripcion: "MODELO DESCONOCIDO", clase: "desconocido", hojas: 0, medidas: ["A", "B"]});
 function ventanaSVG(tipo, m, x0, y0, k, o) {
+  if (tipo?.clase === "desconocido") {
+    const w = ((+m.B || 0) + (+m.B1 || 0)) * k, h = ((+m.A || 0) + (+m.A1 || 0)) * k;
+    return `<rect x="${x0}" y="${y0}" width="${w}" height="${h}" fill="#fdeaea" stroke="#c00" stroke-width="2" stroke-dasharray="5 4"/>` +
+      `<text x="${x0 + w / 2}" y="${y0 + h / 2 + 7}" text-anchor="middle" fill="#c00" font-size="20" font-weight="bold">?</text>`;
+  }
   if (esInclinado(tipo, m)) {  // fijo con la parte de arriba inclinada (16-12-2026)
     const w = (+m.B || 0) * k, hl = (+m.A || 0) * k, hr = (+m.A2 || 0) * k, h = Math.max(hl, hr), d = o.ins, yb = y0 + h;
     const yTop = x => yb - hl + (hl - hr) * (x - x0) / Math.max(1, w), sec = Math.hypot(w, hl - hr) / Math.max(1, w);

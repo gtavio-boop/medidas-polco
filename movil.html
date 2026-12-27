@@ -609,7 +609,7 @@ function pintarAjena() {
       const t = tipoDe(h.tipo);
       return `<div class="hueco" style="display:block"><div style="display:flex;gap:10px;align-items:center"><span class="n">${i + 1}</span><div class="info">
         <span class="medida">${esc(textoMedidas(h))}</span>${h.cantidad > 1 ? ` <b>× ${h.cantidad}</b>` : ""}<br>
-        <span class="gris">${esc(t ? t.descripcion : h.tipo || "tipo desconocido")} · ${esc(h.tipo || "")}${["cristal", "herrajes"].includes(t?.clase) ? "" : " · " + esc(h.color || "")}${h.ubicacion ? " · " + esc(h.ubicacion) : ""}</span>${extrasHueco(h) ? `<br><span class="gris">${esc(extrasHueco(h))}</span>` : ""}${h.notas ? `<br><span class="gris">Nota: ${esc(h.notas)}</span>` : ""}</div></div>
+        <span class="gris">${esc(t ? t.descripcion : "⚠️ Modelo desconocido")} · ${esc(h.tipo || "")}${["cristal", "herrajes"].includes(t?.clase) ? "" : " · " + esc(h.color || "")}${h.ubicacion ? " · " + esc(h.ubicacion) : ""}</span>${extrasHueco(h) ? `<br><span class="gris">${esc(extrasHueco(h))}</span>` : ""}${h.notas ? `<br><span class="gris">Nota: ${esc(h.notas)}</span>` : ""}</div></div>
         <div class="dib-ajeno" data-dib-ajeno="${i}"></div></div>`;
     }).join("") : `<div class="vacio">Sin trabajos.</div>`) + `</div>` +
     (paq.fotos.length ? `<div class="tarjeta"><b>📷 Fotos de la obra (${paq.fotos.length})</b><div class="fotos">` +
@@ -621,7 +621,7 @@ function pintarAjena() {
     if (!caja || !t || t.clase === "herrajes") return;
     try {
       actual = {...h.medidas, forma: h.forma, bisagras: h.bisagras, manecilla: h.manecilla, abre: h.abre, apertura: h.apertura, tapajuntas: h.tapajuntas, enmarcado: h.enmarcado, marco: h.marco, hoja: h.hoja, fijo_lado: h.fijo_lado, marco_inferior: h.marco_inferior};
-      const anexos = (h.anexos || []).filter(a => tipoDe(a.tipo)).map(a => ({tipo: tipoDe(a.tipo), m: a, donde: a.donde, junto: a.junto, alinear: a.alinear}));
+      const anexos = (h.anexos || []).map(a => ({tipo: tipoDe(a.tipo) || tipoDesconocido(a.tipo), m: a, donde: a.donde, junto: a.junto, alinear: a.alinear}));
       caja.innerHTML = dibujoVistas(t, actual, Math.min(560, caja.clientWidth || 340) / 2 + 20, anexos) || "";
     } catch { caja.innerHTML = ""; }
   });
@@ -838,7 +838,7 @@ function cambiables(v) {
   const l = [];
   if (!["cristal", "herrajes"].includes(v.tipo.clase)) l.push(["ancho", "Ancho del hueco", mm(v.medidas.B + (v.medidas.B1 || 0))], ["alto", "Alto del hueco", mm(v.medidas.A + (v.medidas.A1 || 0))]);
   v.cortes.forEach((c, i) => l.push([`corte:${i}`, `${c.perfil} · ${c.nombre} (${c.uds} uds)`, mm(c.medida)]));
-  v.cristales.forEach((c, i) => l.push([`cristal:${i}`, `Cristal${c.donde ? " · " + c.donde : ""} (${c.uds * v.cantidad} uds)`, `${mm(c.ancho)} × ${altoCristalT(c)}`]));
+  v.cristales.forEach((c, i) => l.push([`cristal:${i}`, `Cristal${c.donde ? " · " + c.donde : ""} (${c.uds * v.cantidad} uds${v.cantidad > 1 ? `, ${c.uds} por ${v.anexos?.length ? "conjunto" : "unidad"}` : ""})`, `${mm(c.ancho)} × ${altoCristalT(c)}${c.estado === "no cabe" ? " (NO CABE: no pedir)" : c.estado ? " (por confirmar)" : ""}`]));
   v.accesorios.forEach((a, i) => l.push([`herraje:${i}`, `${a.codigo} · ${a.descripcion}`, `${mm(a.cuantos)} ${a.unidad || ""}`.trim()]));
   return l;
 }
@@ -893,10 +893,11 @@ function pintarVerificar() {
     $("#p-hoja").onclick = () => ir("hoja", {k: h.hoja});
     return;
   }
-  const l = cambiables(v).filter(x => /^(corte|cristal)/.test(x[0]));
+  const l = cambiables(v).filter(x => /^(corte|cristal)/.test(x[0])), noCabe = v.cristales.some(c => c.estado === "no cabe");
   $("#pantalla").innerHTML = `<div class="tarjeta"><b>V${v.n}. ${esc(v.tipo.descripcion)}</b><p style="margin:8px 0 4px">Había que verificar:</p><ul style="margin:0 0 0 18px;padding:0">${v.verificar.textos.map(t => `<li>${esc(t)}</li>`).join("")}</ul>
-    <label>Cómo están las medidas de la hoja</label><select id="p-vale">${opc([["", "Elige…"], ["si", "Las medidas valen"], ["no", "No valen: escribo las buenas"]], "")}</select>
-    <div id="p-buenas" hidden><p class="gris" style="margin:12px 0 0">Escribe solo las que cambian.</p>${l.map(x => `<label>${esc(x[1])}: pone ${esc(x[2])}</label><input data-buena="${esc(x[1].replace(/ \(\d+ uds\)$/, ""))}" data-antes="${esc(x[2])}" data-es="${esc(x[0])}" maxlength="60" autocomplete="off"${x[0].startsWith("corte") ? ' inputmode="decimal"' : ""}>`).join("")}</div>
+    <label>Cómo están las medidas de la hoja</label><select id="p-vale">${opc([["", "Elige…"], ...(noCabe ? [] : [["si", "Las medidas valen"]]), ["no", "No valen: escribo las buenas"]], "")}</select>
+    ${noCabe ? `<div class="aviso error">⚠️ Hay un cristal que no cabe con la medida de la hoja: escribe la buena.</div>` : ""}
+    <div id="p-buenas" hidden><p class="gris" style="margin:12px 0 0">Escribe solo las que cambian.</p>${l.map(x => `<label>${esc(x[1])}: pone ${esc(x[2])}</label><input data-buena="${esc(x[1].replace(/ \(\d+ uds[^)]*\)$/, ""))}" data-antes="${esc(x[2])}" data-es="${esc(x[0])}" maxlength="60" autocomplete="off"${x[0].startsWith("corte") ? ' inputmode="decimal"' : ""}>`).join("")}</div>
     <label>Nota (si hace falta)</label><textarea id="p-nota" maxlength="300"></textarea></div>`;
   $("#abajo").innerHTML = `<button class="boton verde" id="p-guardar">✔ Apuntar y avisar a Valentín</button>`;
   $("#p-vale").onchange = e => { $("#p-buenas").hidden = e.target.value !== "no"; };
@@ -1088,7 +1089,7 @@ function pintarObra() {
       const t = tipoDe(h.tipo);
       return `<div class="hueco" data-hueco="${i}"><span class="n">${i + 1}</span><div class="info">
         <span class="medida">${esc(textoMedidas(h))}</span>${h.cantidad > 1 ? ` <b>× ${h.cantidad}</b>` : ""}<br>
-        <span class="gris">${esc(t ? t.descripcion : h.tipo)} · ${esc(h.tipo)}${["cristal", "herrajes"].includes(t?.clase) ? "" : " · " + esc(h.color)}${h.ubicacion ? " · " + esc(h.ubicacion) : ""}</span>${extrasHueco(h) ? `<br><span class="gris">${esc(extrasHueco(h))}</span>` : ""}</div><span>›</span></div>`;
+        <span class="gris">${esc(t ? t.descripcion : "⚠️ Modelo desconocido")} · ${esc(h.tipo)}${["cristal", "herrajes"].includes(t?.clase) ? "" : " · " + esc(h.color)}${h.ubicacion ? " · " + esc(h.ubicacion) : ""}</span>${extrasHueco(h) ? `<br><span class="gris">${esc(extrasHueco(h))}</span>` : ""}</div><span>›</span></div>`;
     }).join("") : `<div class="vacio">Pulsa «Añadir trabajo» para meter la primera medida.</div>`) +
     `<button class="boton amarillo" id="b-hueco">＋ Añadir trabajo</button></div>` +
     `<div class="tarjeta"><b>📷 Fotos de la obra (${(o.fotos || []).length})</b><div class="fotos" id="fotos">` +
@@ -1311,6 +1312,14 @@ function pintarHueco() {
   const ultimo = o.huecos[o.huecos.length - 1];
   const h = completarHueco(nuevo ? {tipo: ultimo?.tipo || "", medidas: {}, cantidad: 1, color: ultimo?.color || "BLANCO", ubicacion: "", notas: ""}
                                  : JSON.parse(JSON.stringify(o.huecos[vista.i])));
+  if (!nuevo && !tipoDe(h.tipo)) {  // el modelo no está en la app: no se cambia por otro sin decirlo (27-12-2026)
+    $("#titulo").textContent = `Trabajo ${vista.i + 1}`;
+    $("#pantalla").innerHTML = `<div class="tarjeta"><div class="aviso error">⚠️ El modelo «${esc(h.tipo || "sin modelo")}» no está en la app.</div><p>${esc(textoMedidas(h))} mm. Puedes dejarlo así: llega a la oficina con su nombre y sus medidas, y el presupuesto queda PROVISIONAL.</p></div>`;
+    $("#abajo").innerHTML = `<button class="boton claro" id="b-dejar">Dejarlo así</button><button class="boton amarillo" id="b-otro">Elegir otro modelo</button>`;
+    $("#b-dejar").onclick = () => ir("obra", {id: o.id});
+    $("#b-otro").onclick = () => { vista.elegir = true; pintar(); };
+    if (!vista.elegir) return;
+  }
   if (!h.tipo || !tipoDe(h.tipo)) h.tipo = primerTipo(CATEGORIAS[0][2]).codigo;  // la AL14, como en el ordenador
   let cat = catDe(tipoDe(h.tipo));
   $("#titulo").textContent = nuevo ? `Trabajo ${o.huecos.length + 1}` : `Trabajo ${vista.i + 1}`;
@@ -1369,7 +1378,10 @@ function pintarHueco() {
       html += `<div class="tarjeta">${cab(enm ? "Enmarcado de tubo" : "Lo que se añade")}`;
       if (piezas) {
         html += h.anexos.map((a, i) => {
-          const ta = tipoDe(a.tipo) || t, lateral = a.donde === "derecha" || a.donde === "izquierda", pre = `a${i}.`;
+          if (!tipoDe(a.tipo)) return `<div class="anexo"><div class="anexo-cab"><b>Pieza ${i + 2}</b><button type="button" class="quitar" data-quitar-anexo="${i}">✕ Quitar</button></div>` +
+            `<div class="aviso error">⚠️ El modelo «${esc(a.tipo || "sin modelo")}» no está en la app. Se guarda como está, o elige la serie para ponerle otro.</div>` +
+            `<label>Serie</label><select data-k="a${i}.serie"><option value="">— Elige —</option>${opcionesSeries(unicos(DATOS.tipos.map(x => x.serie)), "")}</select></div>`;
+          const ta = tipoDe(a.tipo), lateral = a.donde === "derecha" || a.donde === "izquierda", pre = `a${i}.`;
           return `<div class="anexo"><div class="anexo-cab"><b>Pieza ${i + 2}</b><button type="button" class="quitar" data-quitar-anexo="${i}">✕ Quitar</button></div>` +
             `<div class="fila"><div><label>Va</label><select data-k="${pre}donde">${opc(Object.entries(DONDE), a.donde)}</select></div>` +
             `<div><label>de la pieza</label><select data-k="${pre}junto">${opc(Array.from({length: i + 1}, (_, n) => [String(n), String(n + 1)]), String(a.junto))}</select></div></div>` +
@@ -1434,8 +1446,8 @@ function pintarHueco() {
   // Dibujo como en el ordenador (07-12-2026, Valentín: «no se ve el dibujo en lo que voy haciendo en la app del movil»):
   // se rehace con cada número que se escribe
   // Tramos del tapajuntas numerados como en el dibujo; los de antes (por lados) pasan a números quitados, como el ordenador
-  const piezasHueco = () => colocar(tipoDe(h.tipo), {...h.medidas, forma: h.forma}, (h.anexos || []).filter(a => tipoDe(a.tipo))
-    .map(a => ({tipo: tipoDe(a.tipo), m: a, donde: a.donde, junto: a.junto, alinear: a.alinear}))).piezas;
+  const piezasHueco = () => colocar(tipoDe(h.tipo), {...h.medidas, forma: h.forma}, (h.anexos || [])
+    .map(a => ({tipo: tipoDe(a.tipo) || tipoDesconocido(a.tipo), m: a, donde: a.donde, junto: a.junto, alinear: a.alinear}))).piezas;
   const tramosHueco = () => {
     const tj = h.tapajuntas; if (!tj) return [];
     let tramos = [];
@@ -1470,7 +1482,7 @@ function pintarHueco() {
     const caja = $("#dib"); if (!caja || caja.hidden) return;
     const t = tipoDe(h.tipo);
     actual = {...h.medidas, forma: h.forma, bisagras: h.bisagras, manecilla: h.manecilla, abre: h.abre, apertura: h.apertura, tapajuntas: h.tapajuntas, enmarcado: h.enmarcado, marco: h.marco, hoja: h.hoja, fijo_lado: h.fijo_lado, marco_inferior: h.marco_inferior};
-    const anexos = (h.anexos || []).filter(a => tipoDe(a.tipo)).map(a => ({tipo: tipoDe(a.tipo), m: a, donde: a.donde, junto: a.junto, alinear: a.alinear}));
+    const anexos = (h.anexos || []).map(a => ({tipo: tipoDe(a.tipo) || tipoDesconocido(a.tipo), m: a, donde: a.donde, junto: a.junto, alinear: a.alinear}));
     let svg = "";
     try { svg = dibujoVistas(t, actual, Math.min(560, caja.clientWidth || 340) / 2 + 20, anexos); } catch (e) { svg = ""; }
     caja.innerHTML = svg || `<div class="gris" style="text-align:center;padding:14px 0">Pon el ancho y el alto para ver el dibujo</div>`;
@@ -1545,7 +1557,7 @@ function pintarHueco() {
     if ((m = k.match(/^(tj|en)\.(\w+)$/))) { (m[1] === "tj" ? h.tapajuntas : h.enmarcado)[m[2]] = v; return false; }
     if ((m = k.match(/^a(\d+)\.(.+)$/))) {
       const a = h.anexos[+m[1]], q = m[2];
-      if (q === "serie") { a.tipo = DATOS.tipos.find(x => x.serie === v).codigo; limpiarPieza(a, tipoDe(a.tipo)); return true; }
+      if (q === "serie") { if (!v) return true; a.tipo = DATOS.tipos.find(x => x.serie === v).codigo; limpiarPieza(a, tipoDe(a.tipo)); return true; }
       if (q === "tipo") { a.tipo = v; limpiarPieza(a, tipoDe(v)); return true; }
       if (q === "marco_inferior") { ponerMarcoInf(a, v); return true; }
       if (q === "apertura" || q === "abre") { a[q] = v; return true; }
