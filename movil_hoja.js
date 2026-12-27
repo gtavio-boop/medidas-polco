@@ -2,6 +2,8 @@
 const hojaTaller = (() => {
 let resultado = null, obra = null;
 const eur = () => "";
+let papel = false, barraDesliza = true;  // papel: las barras a lo ancho del A4, para imprimir desde el móvil (27-12-2026)
+const anchoBarra = () => papel ? 790 : typeof innerWidth === "number" ? Math.max(270, Math.min(innerWidth, 640) - 52) : 330;
 const m2t = n => (+n || 0).toLocaleString("es-ES", {maximumFractionDigits: 3});  // «2,28 m²» con coma (06-12-2026)
 const medidasDib = v => ({...v.medidas, ...(v.hueco ? {forma: "descuadrado", AI: v.hueco.alto_izq, AD: v.hueco.alto_der, BA: v.hueco.ancho_arriba, BB: v.hueco.ancho_abajo} : {}), bisagras: v.bisagras, manecilla: v.manecilla, abre: v.abre, apertura: v.apertura_clave || v.apertura, tapajuntas: v.tapajuntas, enmarcado: v.enmarcado, marco: v.marco, hoja: v.hoja, hoja_inc: v.hoja_junquillo_incorporado, fijo_lado: v.fijo_lado, marco_inferior: v.marco_inferior});
 const anexosDe = r => (r.anexos || []).map(a => ({tipo: a.tipo, m: {...a.medidas, bisagras: a.bisagras, manecilla: a.manecilla, abre: a.abre, apertura: a.apertura_clave || a.apertura, marco: a.marco, fijo_lado: a.fijo_lado, marco_inferior: a.marco_inferior}, donde: a.donde, junto: a.junto, alinear: a.alinear}));
@@ -180,7 +182,7 @@ function hojaHTML() {
       `${esc(l.perfil)} ${esc(l.color)} (${l.barras} × ${mm(l.largo)} mm)`).join(", ") +
       (resultado.barras_enteras.provisional ? ` <b style="color:#c00">(provisional: hay piezas que no caben en la barra)</b>` : "") + `</p>` : "") +
     `<p class=gris>Disco ${resultado.ajustes.corte_disco} mm, despunte ${resultado.ajustes.despunte} mm por barra. Entre paréntesis, la ventana. ` +
-    `<span class=leyenda-corte><i class=c45></i>corte a 45°</span><span class=leyenda-corte><i></i>corte a 90°</span> ` +
+    `<span class=leyenda-corte><i style="width:46px;background:#6fa3d6;clip-path:polygon(0 0,100% 0,calc(100% - 14px) 100%,14px 100%)"></i>corte a 45°</span><span class=leyenda-corte><i></i>corte a 90°</span> ` +
     `Las piezas a 45° van con los ingletes enfrentados: comparten el corte. Los cortes especiales (55,3°, 20,6°…) son lo que se gira ` +
     `la tronzadora desde el corte recto (90° en la hoja = recto) y no comparten corte. El desperdicio cuenta solo lo que se tira (disco, despunte, ` +
     `triángulos de los ingletes sueltos y sobras demasiado cortas); los retales aprovechables no cuentan.</p>` +
@@ -189,10 +191,7 @@ function hojaHTML() {
       g.avisos.map(a => `<div class="aviso error">${esc(a)}</div>`).join("") +
       (g.pendientes?.length ? `<div class="aviso error"><b>Pendientes (fuera del corte):</b> ` +
         g.pendientes.map(p => `${mm(p.medida)} (${esc(p.ref)})`).join(", ") + `</div>` : "") +
-      g.barras.map((b, i) => `<div class=barra title="Barra ${i + 1}">` + b.piezas.map((p, j) =>
-        `<span${p.izq !== 90 || p.der !== 90 ? " class=c45d" : ""} style="${estiloPiezaBarra(p, j, g)}" ` +
-        `title="${mm(p.medida)} mm · corte a ${esc(angBarra(p))}${p.comparte ? " · comparte el corte a 45° con la de antes" : ""} · ${esc(p.ref)}">${mm(p.medida)} (${esc(p.ref)})</span>`).join("") +
-        `<span class=sobra style="width:${100 * b.sobra / g.largo}%">${b.sobra >= 150 ? "sobra " + mm(b.sobra) : ""}</span></div>` +
+      g.barras.map((b, i) => barraSVG(b, g, i) +
         `<div class=gris>Barra ${i + 1}: ${b.piezas.map(p => mm(p.medida) + (p.angulo && p.angulo !== "90°" ? " ⟋" + angBarra(p) : "")).join(" + ")}` +
         `${b.compartidos ? ` · ${b.compartidos} corte${b.compartidos > 1 ? "s" : ""} a 45° compartido${b.compartidos > 1 ? "s" : ""} (ahorra${b.compartidos > 1 ? "n" : ""} ${mm(b.ahorro)} mm)` : ""}` +
         ` · sobra ${mm(b.sobra)} mm${b.aprovechable ? " (retal aprovechable)" : ""}</div>`).join("") +
@@ -205,22 +204,60 @@ function hojaHTML() {
 // lo que el ancho del perfil en la barra, y la que comparte corte se monta sobre la de antes ese mismo ancho.
 // Ángulos de la pieza en el orden en que va en la barra (izquierda/derecha): si va dada la vuelta, al revés (caso 6)
 const angBarra = p => p.al_reves && String(p.angulo || "").includes("/") ? p.angulo.split("/").reverse().join("/") : (p.angulo || "90°");
-function estiloPiezaBarra(p, j, g) {
-  const ancho = `width:${100 * p.medida / g.largo}%`;
-  const izq = p.izq ?? (p.angulo === "45°" ? 45 : 90), der = p.der ?? (p.angulo === "45°" ? 45 : 90);
-  // 90 = recto, 45 = inglete y los especiales (55,3, 20,6…) con su inclinación (revisión del 16-12-2026, caso 6)
-  const tg = x => x === 90 ? 0 : Math.tan(x * Math.PI / 180);
-  if (!tg(izq) && !tg(der)) return ancho;
-  const d0 = 100 * (g.ancho_inglete || g.largo * 0.004) / p.medida;  // sin ancho conocido, un triángulo pequeño
-  const a = Math.min(45, d0 * tg(izq)), b = 100 - Math.min(45, d0 * tg(der));
-  const forma = j % 2 === 0 ? `polygon(0 0, 100% 0, ${b}% 100%, ${a}% 100%)`   // cara larga arriba
-                            : `polygon(${a}% 0, ${b}% 0, 100% 100%, 0 100%)`;  // cara larga abajo
-  const monta = p.comparte && g.ancho_inglete ? `;margin-left:calc(-${100 * g.ancho_inglete / g.largo}%)` : "";
-  return `${ancho};clip-path:${forma};-webkit-clip-path:${forma}${monta}`;
+// Dibujo de una barra (27-12-2026, Valentín: «quiero que los cortes a 45º se vean más inclinados, a 45º»). Antes el triángulo
+// iba a la escala del largo de la barra (unos 40 mm de 6000) y el corte salía casi recto, y en el móvil recto del todo.
+// Ahora cada corte lleva su ángulo de verdad y el SVG se encoge entero, sin deformarlo. Las piezas van a escala por su
+// línea del medio; las muy cortas se ensanchan lo justo para leer el número. Solo dibujo: no cambia medidas ni reparto.
+function barraSVG(b, g, n) {
+  const H = 30, base = anchoBarra(), ancho = (t, px) => String(t).length * px * 0.58;
+  const ps = b.piezas.map((p, j) => {
+    const [izq, der] = [p.izq, p.der].map(x => x ?? (p.angulo === "45°" ? 45 : 90));
+    // 90 = recto, 45 = inglete y los especiales (55,3, 20,6…) con su inclinación (revisión del 16-12-2026, caso 6)
+    const tg = x => x === 90 ? 0 : Math.min(2, Math.tan(x * Math.PI / 180)), ti = tg(izq), td = tg(der);
+    const num = mm(p.medida), ref = String(p.ref || "");
+    return {p, ti, td, num, ref, s: j % 2 ? -1 : 1,  // una sí y otra no con la cara larga arriba
+      medio: p.medida - (g.ancho_inglete || 0) * (ti + td) / 2,
+      min: Math.max(ancho(num, 11) + 6, ancho(ref, 9) + 12 * (ti + td) + 4, H / 2 * (ti + td) + 5)};
+  });
+  const hueco = j => {  // entre la pieza j y la de antes, en la línea del medio
+    const a = ps[j - 1], c = ps[j];
+    if (c.p.comparte) return 3;
+    return Math.abs(a.s * a.td + c.s * c.ti) * H / 2 + (a.td && c.ti ? 8 : 3);
+  };
+  const huecos = ps.map((_, j) => j ? hueco(j) : ps[0].ti * H / 2), fin = ps.length ? ps[ps.length - 1].td * H / 2 + 3 : 0;
+  const texto = b.sobra >= 150 ? "sobra " + mm(b.sobra) : "", minSobra = texto ? ancho(texto, 11) + 8 : 0;
+  const total = e => ps.reduce((t, x, j) => t + huecos[j] + Math.max(x.min, x.medio * e), fin) + minSobra;  // la sobra ocupa lo que quede
+  let e = base / g.largo;  // puntos por mm; si no cabe todo, se encoge hasta el 60 % y, si aun así no cabe, la barra se alarga
+  if (total(e) > base) {
+    let lo = 0.6 * e, hi = e;
+    for (let k = 0; k < 25; k++) { const m = (lo + hi) / 2; if (total(m) > base) hi = m; else lo = m; }
+    e = lo;
+  }
+  const W = Math.max(base, Math.ceil(total(e))), r = x => +x.toFixed(1);
+  let x = 0;
+  const piezas = ps.map((q, j) => {
+    const x0 = x + huecos[j], w = Math.max(q.min, q.medio * e), x1 = x0 + w, i = q.s * q.ti * H / 2, d = q.s * q.td * H / 2, cx = r((x0 + x1) / 2);
+    x = x1;
+    const letra = (t, y, px) => `<text x="${cx}" y="${y}" font-size="${px}">${esc(t)}</text>`, junto = `${q.num} (${q.ref})`;
+    return `<g><title>${q.num} mm · corte a ${esc(angBarra(q.p))}${q.p.comparte ? " · comparte el corte a 45° con la de antes" : ""} · ${esc(q.ref)}</title>` +
+      `<polygon points="${r(x0 - i)},0 ${r(x1 + d)},0 ${r(x1 - d)},${H} ${r(x0 + i)},${H}" fill="${q.ti || q.td ? "#6fa3d6" : "#8db6de"}"/>` +
+      // el número en una línea si cabe; si no, el número en el lado largo y la ventana en el corto
+      (!q.ref ? letra(q.num, 19, 11) : ancho(junto, 11) + 5 * (q.ti + q.td) + 4 <= w ? letra(junto, 19, 11)
+        : q.s > 0 || !(q.ti || q.td) ? letra(q.num, 13, 11) + letra(q.ref, 25, 9) : letra(q.ref, 11, 9) + letra(q.num, 24, 11)) + `</g>`;
+  }).join("");
+  const xs = r(x + fin), ws = r(Math.max(0, W - x - fin));
+  let rayas = "";
+  for (let k = -H; k < ws; k += 11) rayas += `M${k} ${H}l${H} ${-H}`;
+  return `<div style="overflow-x:auto;margin:4px 0 2px"><svg viewBox="-1 -1 ${W + 2} ${H + 2}" role="img" aria-label="Barra ${n + 1}" ` +
+    `style="display:block;width:100%;height:auto${barraDesliza ? `;min-width:${W}px` : ""}" text-anchor="middle" fill="#0f2c47">` +
+    `<rect x="-0.5" y="-0.5" width="${W + 1}" height="${H + 1}" rx="3" fill="#f6f7f9" stroke="#c7d2de"/>${piezas}` +
+    (b.sobra > 0 && ws > 0 ? `<svg x="${xs}" y="0" width="${ws}" height="${H}"><path d="${rayas}" stroke="#e2e6ea" stroke-width="4"/></svg>` +
+      (texto ? `<text x="${r(xs + ws / 2)}" y="19" font-size="11" fill="#555">${texto}</text>` : "") : "") +
+    `</svg></div>` + (barraDesliza && W > base ? `<div class=gris>↔ Desliza la barra para verla entera.</div>` : "");
 }
 
-return p => {
-  resultado = p.resultado; obra = p.obra;
+return (p, enPapel = false) => {
+  resultado = p.resultado; obra = p.obra; papel = enPapel; barraDesliza = !enPapel;
   resultado.ventanas.forEach(v => v.accesorios.forEach(a => { a.total_cantidad = a.cuantos; }));
   return hojaHTML();
 };

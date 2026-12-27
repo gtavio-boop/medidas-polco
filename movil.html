@@ -148,6 +148,24 @@
   .cambio-fila { color:#a6461a; font-weight:700; }
   .cambio { border-top:1px solid var(--borde); padding:10px 0; } .cambio:first-of-type { border-top:0; }
   .cambio .quitar { margin-top:6px; }
+  /* imprimir la hoja desde el móvil (27-12-2026): en A4, como sale del ordenador */
+  .solo-papel { display:none; }
+  @page { size:A4; margin:12mm 12mm 14mm; }
+  @media print {
+    header, .abajo, .visor, .no-papel, .hoja-doc button, .hoja-doc a.boton { display:none !important; }
+    html, body { background:#fff; font-size:11.5px; padding:0; }
+    * { -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+    main { max-width:none; padding:0; }
+    .solo-papel { display:block; }
+    .hoja-doc, .hoja-doc table, .aviso { font-size:11.5px; } .hoja-doc h2 { font-size:16px; } .hoja-doc h3 { font-size:14px; }
+    .hoja-doc td.n b { font-size:13px; } .hoja-doc th, .hoja-doc td { padding:3px 5px; } .hoja-doc th { font-size:10.5px; } .gris { font-size:11px; }
+    .hoja-doc .bloque { border-color:#999; border-radius:6px; padding:10px; }
+    .hoja-doc .cabeza-trabajo > div { flex-direction:row !important; } .hoja-doc .cabeza-trabajo svg { max-width:220px; }
+    .hoja-doc .cabeza-trabajo, .hoja-doc tr, .cambio { break-inside:avoid; page-break-inside:avoid; }
+    .hoja-doc h3 { break-after:avoid; }
+    .hoja-doc tr[data-k^="corte"] td:nth-child(6), .hoja-doc table:has(tr[data-k^="corte"]) th:nth-child(6) { display:table-cell; }
+    .hoja-doc tr[data-k^="herraje"] { grid-template-columns:80px 1fr auto; padding:1px 0; }
+  }
   [hidden] { display:none !important; }
 </style>
 </head>
@@ -276,7 +294,7 @@ function pintar() {
   if (!(localStorage.getItem(QUIEN) || "").trim()) return pintarBienvenida();
   if (hayBuzon() && permisoGuardado().permiso !== "si") return pintarSinPermiso();
   ({lista: pintarLista, obra: pintarObra, hueco: pintarHueco, admin: pintarAdmin, codigo: pintarCodigo,
-    persona: pintarPersona, ajena: pintarAjena, hojas: pintarHojas, hoja: pintarHoja, cambio: pintarCambio, verificar: pintarVerificar})[vista.p]();
+    persona: pintarPersona, ajena: pintarAjena, hojas: pintarHojas, hoja: pintarHoja, cambio: pintarCambio, verificar: pintarVerificar, mandar: pintarMandar})[vista.p]();
 }
 
 // ---------------------------------------------------------------- permisos (14-12-2026)
@@ -337,7 +355,7 @@ function guardarPermiso(x) {
   if (!x.hojas) globalThis.borrarHojas?.();  // sin permiso para las hojas, tampoco las guardadas en el móvil
   return antes.permiso !== x.permiso || !!antes.admin !== !!x.admin || !!antes.hojas !== !!x.hojas;
 }
-const repintar = () => setTimeout(() => { if (!["hueco", "cambio", "verificar"].includes(vista.p)) pintar(); }, 0);  // nunca a mitad de un trabajo: se perdería lo escrito
+const repintar = () => setTimeout(() => { if (!["hueco", "cambio", "verificar", "mandar"].includes(vista.p)) pintar(); }, 0);  // nunca a mitad de un trabajo: se perdería lo escrito
 
 async function pedirBuzon(datos, segundos = 25, reintento = false) {  // {ok, ...} del buzón; si no llega, {ok:false, error, red:true}
   if (!navigator.onLine) return {ok: false, red: true, error: "no hay internet"};
@@ -795,13 +813,22 @@ function pintarHoja() {
   const vieja = g.huella !== h.huella, cs = cambiosDe(h.hoja);
   if (!vieja && hojaNueva(h)) { const a = {...abiertas(), [h.hoja]: h.huella}; for (const k of Object.keys(a)) if (!hojaDe(k)) delete a[k]; localStorage.setItem("polco_hojas_abiertas", JSON.stringify(a)); }
   actual = null;
-  $("#pantalla").innerHTML = (vieja ? `<div class="aviso">⚠️ <b>La oficina ha cambiado esta hoja</b> y no se ha podido bajar la nueva. Conéctate a internet antes de cortar.</div>` : "") +
-    (cs.length ? `<div class="tarjeta" id="h-cambios"><b>✏️ Cambios apuntados</b>` + cs.map(c => `<div class="cambio">${esc(cambioTexto(c))}<br><span class="gris">${c.sin_enviar ? "⏳ sin enviar: saldrá con internet" : `${esc(c.quien || "")} · ${esc(cuandoCorto(c.cuando))} · ${String(c.k).startsWith("verificado:") ? (c.hecho ? "✔ visto por Valentín" : "avisado Valentín") : c.hecho ? "✔ revisado por la oficina" : "avisada la oficina"}`}</span>${(c.mio || esAdmin()) && !c.hecho && (c.sin_enviar || !String(c.k).startsWith("verificado:")) ? `<br><button class="quitar" data-quitar-cambio="${esc(c.id)}">Quitar</button>` : ""}</div>`).join("") + `</div>` : "") +
-    `<p class="gris" style="margin:4px">Toca una medida para apuntar un cambio.</p>
-     <label class="casilla"><input type="checkbox" id="h-explica"${hojaExplica ? " checked" : ""}> Ver de dónde sale cada medida</label>
+  $("#pantalla").innerHTML = `<div class="fila no-papel" style="margin-bottom:12px"><button class="boton claro" style="margin:0" id="h-imprimir">🖨 Imprimir</button>${esAdmin() ? `<button class="boton claro" style="margin:0" id="h-mandar">📤 Mandar a…</button>` : ""}</div>
+    <p class="gris no-papel" id="h-otra" style="margin:-4px 4px 12px"${vista.impresa ? "" : " hidden"}>¿No se ha abierto la ventana de imprimir? <button class="quitar" style="color:var(--texto);border-color:var(--borde)" id="h-archivo">Compartir como archivo</button></p>` +
+    (vieja ? `<div class="aviso">⚠️ <b>La oficina ha cambiado esta hoja</b> y no se ha podido bajar la nueva. Conéctate a internet antes de cortar.</div>` : "") +
+    (cs.length ? `<div class="tarjeta" id="h-cambios"><b>✏️ Cambios apuntados</b>` + cs.map(c => `<div class="cambio">${esc(cambioTexto(c))}<br><span class="gris">${c.sin_enviar ? "⏳ sin enviar: saldrá con internet" : `${esc(c.quien || "")} · ${esc(cuandoCorto(c.cuando))} · ${String(c.k).startsWith("verificado:") ? (c.hecho ? "✔ visto por Valentín" : "avisado Valentín") : c.hecho ? "✔ revisado por la oficina" : "avisada la oficina"}`}</span>${(c.mio || esAdmin()) && !c.hecho && (c.sin_enviar || !String(c.k).startsWith("verificado:")) ? `<br><button class="quitar no-papel" data-quitar-cambio="${esc(c.id)}">Quitar</button>` : ""}</div>`).join("") + `</div>` : "") +
+    `<p class="gris no-papel" style="margin:4px">Toca una medida para apuntar un cambio.</p>
+     <label class="casilla no-papel"><input type="checkbox" id="h-explica"${hojaExplica ? " checked" : ""}> Ver de dónde sale cada medida</label>
      <div class="hoja-doc${hojaExplica ? " con-explica" : ""}" id="hoja-doc">${hojaTaller(JSON.parse(JSON.stringify(g.paquete)))}</div>`;
   $("#abajo").innerHTML = `<button class="boton amarillo" id="b-cambio">✏️ Apuntar un cambio</button>`;
   const doc = $("#hoja-doc");
+  const barras = document.createElement("div");  // en el papel, el reparto de barras a lo ancho del A4 (en pantalla no se ve)
+  barras.innerHTML = hojaTaller(JSON.parse(JSON.stringify(g.paquete)), true);
+  const barrasPapel = barras.querySelector(".corte-opt"), barrasPantalla = doc.querySelector(".corte-opt");
+  if (barrasPapel && barrasPantalla) { barrasPapel.classList.add("solo-papel"); barrasPantalla.classList.add("no-papel"); barrasPantalla.after(barrasPapel); }
+  $("#h-imprimir").onclick = () => imprimirHoja(h);
+  $("#h-archivo").onclick = () => compartirHoja(h);
+  if ($("#h-mandar")) $("#h-mandar").onclick = () => { ir("mandar", {k: h.hoja}); mirarSolicitudes(false).then(ok => { if (vista.p === "mandar" && vista.k === h.hoja) { vista.fallo = !ok; vista.traida = true; pintar(); } }); };
   doc.querySelectorAll("tr[data-k]").forEach(tr => tr.onclick = () => ir("cambio", {k: h.hoja, trabajo: +tr.closest("[data-v]").dataset.v, que: tr.dataset.k}));
   // lo que hay que verificar (26-12-2026): se apunta aquí como hecho y le sale a Valentín en su POLCO
   for (const v of g.paquete.resultado.ventanas.filter(v => v.verificar)) {
@@ -821,7 +848,7 @@ function pintarHoja() {
     if (tr) { tr.classList.add("cambiada"); const tds = tr.querySelectorAll("td.n"); tds.forEach((td, i) => { if (c.k.startsWith("cristal") ? i < 2 : i === 0) td.classList.add("viejo"); }); tds[0].appendChild(nota); if (c.k.startsWith("cristal")) { nota.style.whiteSpace = "normal"; } }
     else caja.querySelector(".cabeza-trabajo").appendChild(nota);
   }
-  if (enSitio.length) doc.querySelector(".corte-opt h3")?.insertAdjacentHTML("afterend", `<div class="aviso error">⚠️ Hay cambios apuntados: este reparto de barras es el de <b>antes</b> de cambiarlo.</div>`);
+  if (enSitio.length) for (const x of doc.querySelectorAll(".corte-opt > h3")) x.insertAdjacentHTML("afterend", `<div class="aviso error">⚠️ Hay cambios apuntados: este reparto de barras es el de <b>antes</b> de cambiarlo.</div>`);
   $("#h-explica").onchange = e => { hojaExplica = e.target.checked; doc.classList.toggle("con-explica", hojaExplica); };
   $("#b-cambio").onclick = () => ir("cambio", {k: h.hoja, trabajo: g.paquete.resultado.ventanas[0]?.n || 0, que: ""});
   document.querySelectorAll("[data-quitar-cambio]").forEach(b => b.onclick = async () => {
@@ -832,6 +859,60 @@ function pintarHoja() {
     if (x.ok) await ponerLista(x.hojas); else { b.disabled = false; alert("No se ha podido quitar (" + (x.error || "error") + ")."); }
     repintarHojas();
   });
+}
+// Imprimir desde el móvil (27-12-2026, Valentín: «ponerle un boton de imprimir, para que se pueda imprimir desde el movil»):
+// la ventana de imprimir del propio teléfono (AirPrint en iPhone, la impresora o «Guardar como PDF» en Android). La app
+// instalada en algunos iPhone no la abre: entonces se comparte la hoja como archivo, y desde ahí se imprime.
+const nombreHoja = h => ["Hoja de trabajo", h.resumen?.numero, h.resumen?.cliente].filter(Boolean).join(" ").replace(/[\\/:*?"<>|]+/g, "-");
+function imprimirHoja(h) {
+  const antes = document.title;
+  document.title = nombreHoja(h);  // con ese nombre se guarda el PDF
+  vista.impresa = true; $("#h-otra").hidden = false;
+  window.addEventListener("afterprint", () => { document.title = antes; }, {once: true});
+  try { window.print(); } catch { document.title = antes; }
+}
+async function compartirHoja(h) {
+  const nombre = nombreHoja(h) + ".html";
+  // en el archivo, siempre con el aspecto de la hoja en papel
+  const css = document.querySelector("style").textContent.replace("@media print", "@media all");
+  const archivo = new File([`<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><base href="${esc(location.href)}"><title>${esc(nombreHoja(h))}</title><style>${css}</style></head><body><main>${$("#pantalla").innerHTML}</main></body></html>`], nombre, {type: "text/html"});
+  if (navigator.canShare?.({files: [archivo]})) {
+    try { return await navigator.share({files: [archivo], title: nombreHoja(h)}); } catch (e) { if (e.name === "AbortError") return; }
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(archivo); a.download = nombre; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+}
+// Mandar esta hoja a una persona concreta (27-12-2026, Valentín: «que las hojas de trabajo gustavo se las pueda mandar a otra
+// persona que tenga la app en su movil»). Solo Gustavo. Quien no ve todas las hojas ve solo las que le manden; lo guarda y lo
+// comprueba el buzón. Con el código de Google de antes (sin «mandadas») se dice y no se manda nada.
+function pintarMandar() {
+  const h = veHojas() && hojaDe(vista.k);
+  if (!h || !esAdmin()) return ir(h ? "hoja" : "lista", h ? {k: h.hoja} : {});
+  $("#titulo").textContent = "Mandar la hoja";
+  const l = (moviles || []).filter(m => m.permiso === "si" && !m.admin), tiene = m => (m.mandadas || []).includes(h.hoja);
+  const viejo = vista.traida && !vista.fallo && (moviles || []).some(m => m.mandadas === undefined);
+  const quedan = l.filter(m => !m.hojas);
+  $("#pantalla").innerHTML = `<div class="tarjeta"><b>${esc(h.resumen?.cliente || "Sin nombre")}</b><br><span class="gris">${esc(h.resumen?.numero || "")}</span></div>` +
+    (!vista.traida ? `<div class="vacio">Cargando…</div>` : vista.fallo ? `<div class="aviso">No se ha podido traer la lista de personas. Mira si hay internet y vuelve a entrar.</div>`
+    : viejo ? `<div class="aviso">Para mandar hojas falta poner en Google el código nuevo del buzón. Lo demás funciona igual.</div>`
+    : !l.length ? `<div class="vacio">Todavía no hay nadie más con permiso para usar la app. Se da en «Administrar».</div>`
+    : `<div class="tarjeta"><b>¿Quién la tiene que ver?</b>` + l.map(m => `<label class="casilla"><input type="checkbox" data-para="${esc(m.id)}"${m.hojas ? " checked disabled" : tiene(m) ? " checked" : ""}> <span>${esc(m.nombre || "Sin nombre")}${m.hojas ? ` <span class="gris">ya ve todas las hojas</span>` : tiene(m) ? ` <span class="gris">ya la tiene</span>` : ""}</span></label>`).join("") +
+      `</div><p class="gris" style="margin:4px">Le sale en su app, en «Hojas de trabajo», al abrirla con internet. Ve solo las hojas que le mandes. Para quitársela, desmárcalo.</p>`);
+  $("#abajo").innerHTML = vista.traida && !vista.fallo && !viejo && quedan.length ? `<button class="boton verde" id="m-mandar">📤 Mandar</button>` : "";
+  if ($("#m-mandar")) $("#m-mandar").onclick = async () => {
+    const para = [...document.querySelectorAll("[data-para]:checked:not(:disabled)")].map(c => c.dataset.para);
+    const nuevas = quedan.filter(m => para.includes(m.id) && !tiene(m)), fuera = quedan.filter(m => !para.includes(m.id) && tiene(m));
+    if (!nuevas.length && !fuera.length) return alert("Marca a quién se la quieres mandar.");
+    const nombres = x => x.map(m => m.nombre || "Sin nombre").join(", ");
+    if (fuera.length && !confirm(`¿Quitarle esta hoja a ${nombres(fuera)}?`)) return;
+    const b = $("#m-mandar"); b.disabled = true; b.textContent = "Mandando…";
+    const x = await pedirBuzon({accion: "hoja_mandar", hoja: h.hoja, para}, 40);
+    if (!x.ok) { b.disabled = false; b.textContent = "📤 Mandar"; return alert("No se ha podido mandar (" + (x.error || "error") + ")."); }
+    for (const m of quedan) m.mandadas = [...(m.mandadas || []).filter(k => k !== h.hoja), ...(para.includes(m.id) ? [h.hoja] : [])];
+    if (vista.p === "mandar") ir("hoja", {k: h.hoja});
+    alert([nuevas.length ? `✔ Mandada a ${nombres(nuevas)}.` : "", fuera.length ? `Quitada a ${nombres(fuera)}.` : ""].filter(Boolean).join("\n"));
+  };
 }
 // Lo que se puede cambiar de un trabajo: [clave, qué es, lo que pone ahora]
 function cambiables(v) {
@@ -1710,7 +1791,7 @@ async function enviar(o) {
 }
 
 $("#visor").onclick = () => $("#visor").hidden = true;
-$("#b-volver").onclick = () => vista.p === "hueco" ? ir("obra", {id: vista.id}) : vista.p === "ajena" ? ir("persona", {k: vista.k}) : ["cambio", "verificar"].includes(vista.p) ? ir("hoja", {k: vista.k}) : vista.p === "hoja" ? ir("hojas") : ir("lista");
+$("#b-volver").onclick = () => vista.p === "hueco" ? ir("obra", {id: vista.id}) : vista.p === "ajena" ? ir("persona", {k: vista.k}) : ["cambio", "verificar", "mandar"].includes(vista.p) ? ir("hoja", {k: vista.k}) : vista.p === "hoja" ? ir("hojas") : ir("lista");
 $("#b-admin").onclick = () => { ir("admin"); mirarSolicitudes(false).then(() => { if (vista.p === "admin") pintar(); }); };
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") comprobarPermiso(true); });
 
