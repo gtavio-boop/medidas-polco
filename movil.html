@@ -268,6 +268,7 @@ function nombresMedidas(t) {
   if (/^AL90-/.test(t?.codigo || "")) n.A = "Alto de las guías, sin cajón (mm)";  // 25-12-2026
   if (t?.codigo === "BARANDILLAS-B13") Object.assign(n, {B: "Ancho del marco de la ventana (mm)", A: "Alto del cristal (mm)"});
   if (t?.clase === "fachada") Object.assign(n, {N: "Nº de columnas (vacío = automático)", M: "Nº de filas (vacío = automático)"});
+  if (/^AL13-.*L[FM]$/.test(t?.codigo || "")) n.M = "Lamas por hoja (vacío = automático)";  // 27-12-2026
   if (t?.fijas) Object.assign(n, {B: `Ancho del módulo (fijo: ${t.fijas[0]} mm)`, A: `Fondo del módulo (fijo: ${t.fijas[1]} mm)`});  // soportes solares
   if (t?.clase === "cristal") Object.assign(n, {A: "Alto del cristal (mm)", B: "Ancho del cristal (mm)"});
   return n;
@@ -1731,7 +1732,7 @@ function pintarHueco() {
       const x = m[1] === "tj" ? h.tapajuntas : h.enmarcado, l = new Set(x.lados);
       v ? l.add(m[2]) : l.delete(m[2]); x.lados = LADOS.map(([q]) => q).filter(q => l.has(q)); return false;
     }
-    if (k === "tj.perfil") { h.tapajuntas.perfil = v; if (grapaTJ(v)) h.tapajuntas.grapa = grapaTJ(v); else delete h.tapajuntas.grapa; return true; }
+    if (k === "tj.perfil") { cambiarPerfilTJ(h.tapajuntas, v, tipoDe(h.tipo)); return true; }
     if ((m = k.match(/^(tj|en)\.(\w+)$/))) { (m[1] === "tj" ? h.tapajuntas : h.enmarcado)[m[2]] = v; return false; }
     if ((m = k.match(/^a(\d+)\.(.+)$/))) {
       const a = h.anexos[+m[1]], q = m[2];
@@ -1776,7 +1777,7 @@ function pintarHueco() {
     document.getElementById("b-colocacion-auto").onclick = () => { h.colocacion = ""; delete h.colocacion_mano; tocado = true; dibujar(); };
     const clic = (id, f) => { const b = document.getElementById(id); if (b) b.onclick = () => { f(); dibujar(); }; };
     clic("b-pieza", nuevaPieza);
-    clic("b-tj", () => h.tapajuntas = {perfil: ((DATOS.tapajuntas || [])[0] || {}).codigo || "J0212", cara: "interior", lados: LADOS.map(([k]) => k), quitados: [], auto: true});
+    clic("b-tj", () => h.tapajuntas = tapajuntasNuevo(tipoDe(h.tipo)));
     clic("b-quitar-tj", () => h.tapajuntas = null);
     clic("b-enm", () => h.enmarcado = nuevoEnmarcado());
     clic("b-quitar-enm", () => h.enmarcado = null);

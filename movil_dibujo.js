@@ -677,7 +677,8 @@ function marcoTJ(tipo, m) {
 // porque se miraba el centro del tramo y caía justo en la junta; y con marcos distintos se usaba el mayor para todo).
 // Cada trozo es un trapecio; en las esquinas el corte va de la esquina de dentro a la de fuera (con anchos distintos,
 // no es a 45°). Entre dos piezas pegadas no hay tapajuntas del marco.
-function tramosMarcoTJ(c) {
+// «f» agranda la banda solo para dibujarla (ampliaMarcoTJ); las medidas (w) y las cotas siguen siendo las de verdad.
+function tramosMarcoTJ(c, f = 1) {
   const con = c.piezas.map(p => ({p, t: marcoTJ(p.tipo, p.m)})).filter(x => x.t);
   if (!con.length) return {tramos: [], info: null};
   const e = 1e-6, segs = contornoTJ(c.piezas), trozos = [];
@@ -688,7 +689,7 @@ function tramosMarcoTJ(c) {
       const [p0, p1] = hz ? [p.x, p.x + p.w] : [p.y, p.y + p.h], a = Math.max(s.a, p0), b = Math.min(s.b, p1);
       if (Math.abs(borde - s.c) > e || b - a <= e) continue;
       const t = marcoTJ(p.tipo, p.m), sinAbajo = s.lado === "abajo" && ["puerta", "vaivén"].includes(p.tipo?.clase) && p.m?.marco_inferior !== "entero";
-      trozos.push({lado: s.lado, c: s.c, a, b, w: t && !sinAbajo ? t.w : 0, t});
+      trozos.push({lado: s.lado, c: s.c, a, b, w: t && !sinAbajo ? t.w * f : 0, t});
     }
   }
   // ancho del trozo que llega a un punto del borde por el otro lado (esquina), 0 si no lleva
@@ -704,11 +705,33 @@ function tramosMarcoTJ(c) {
     const ext = v => { const o = tz.w > 0 && vecino(tz, v); if (!o) return 0; const [mx, my] = DIR_TJ[o.lado]; return (mx * d[0] + my * d[1]) * o.w; };
     const e0 = ext(tz.a), e1 = ext(tz.b), w = tz.w;
     const q = [P0, P1, [P1[0] + nx * w + d[0] * e1, P1[1] + ny * w + d[1] * e1], [P0[0] + nx * w + d[0] * e0, P0[1] + ny * w + d[1] * e0]];
-    return {n: n + 1, lado: tz.lado, q, activo: w > 0, w, largo: tz.b - tz.a};
+    return {n: n + 1, lado: tz.lado, q, activo: w > 0, w: w / f, largo: tz.b - tz.a};
   });
+  // fijo inclinado solo: la banda de arriba sigue la inclinación (27-12-2026)
+  const p0 = c.piezas[0];
+  if (c.piezas.length === 1 && esInclinado(p0.tipo, p0.m)) {
+    const w = con[0].t.w * f, b = p0.w, h = p0.h, hl = +p0.m.A || 0, hr = +p0.m.A2 || 0, y = x => h - hl + (hl - hr) * x / b, sec = Math.hypot(b, hl - hr) / b;
+    const [TL, TR, BR, BL] = [[0, y(0)], [b, y(b)], [b, h], [0, h]], [tl, tr, br, bl] = [[-w, y(-w) - w * sec], [b + w, y(b + w) - w * sec], [b + w, h + w], [-w, h + w]];
+    const Q = {arriba: [TL, TR, tr, tl], derecha: [TR, BR, br, tr], abajo: [BL, BR, br, bl], izquierda: [TL, BL, bl, tl]};
+    for (const t of tramos) t.q = Q[t.lado];
+  }
   const anchos = unicos(tramos.filter(t => t.activo).map(t => t.w));
   return {tramos, info: {codigos: unicos(con.map(x => x.t.codigo)), dato: con.every(x => x.t.dato),
                          distintos: anchos.length > 1 ? con.filter((x, k, l) => l.findIndex(y => y.t.codigo === x.t.codigo) === k).map(x => `${x.t.codigo} ${mm(x.t.w)}`) : null}};
+}
+// El tapajuntas del marco sale de 22,5 a 37 mm: a escala quedaba una raya de 3 o 4 puntos que se confundía con el marco
+// (27-12-2026, Valentín: «cuando utilice un perfil con tapajuntas hay que dibujar el tapajuntas por dentro»). Se agranda,
+// solo en el dibujo, hasta «min» puntos; escala(caja) da los puntos por mm. Todas las bandas por igual: se sigue viendo cuál es más ancha.
+function ampliaMarcoTJ(c, otros, escala, min) {
+  let f = 1;
+  for (let n = 0; n < 12; n++) {
+    const act = tramosMarcoTJ(c, f).tramos.filter(t => t.activo);
+    if (!act.length) return 1;
+    const px = Math.min(...act.map(t => t.w)) * f * escala(cajaTJ(c, otros.concat(act)));
+    if (px >= min - 0.05) break;
+    f *= min / px;
+  }
+  return f;
 }
 function marcoTJSVG(mt, x0, y0, k, fino) {
   const pts = q => q.map(([x, y]) => `${x0 + x * k},${y0 + y * k}`).join(" ");
@@ -720,23 +743,6 @@ function dibujo(tipo, m, ancho = 340, anexos = [], puntos = false, vista = "", m
   if (!tipo || tipo.clase === "herrajes") return "";  // herrajes sueltos: sin dibujo
   const c = colocar(tipo, m, anexos), B = c.ancho, A = c.alto;
   if (B <= 0 || A <= 0 || c.piezas.some(p => p.w <= 0 || p.h <= 0)) return "";
-  // El tapajuntas va solo por dentro: en la vista desde fuera no se dibuja (11-12-2026, Valentín: «el tapajuntas
-  // solo lo lleva por dentro y solo se ve por dentro»). El enmarcado de tubo sí se ve por los dos lados.
-  // Pero su sitio se guarda igual en las dos vistas, para que la ventana salga del mismo tamaño y a la misma altura
-  // (23-12-2026, Valentín: «haz que los dos dibujos salgan del mismo tamaño», «para todo»): `tramosV` y `mtV` son los de
-  // la vista desde dentro y con ellos se calculan la escala y los márgenes; `tramos` y `mt`, lo que se dibuja en esta.
-  const fuera = vista === "fuera", tramosV = tramosTJ(c.piezas, ladosTJ(m)), mtV = tramosMarcoTJ(c), mtVAct = mtV.tramos.filter(t => t.activo);
-  const tramos = fuera ? [] : tramosV, tramosE = tramosTJ(c.piezas, ladosEnm(m, tipo));
-  const mt = fuera ? {tramos: [], info: null} : mtV, mtAct = fuera ? [] : mtVAct;
-  const tramosN = tramosV.filter(t => t.activo || m === actual);
-  const cj = cajaTJ(c, tramosN.concat(tramosE.filter(t => t.activo), mtVAct)), mar = tramosN.length ? Math.max(margen, 18) : margen;
-  // Hueco fuera de escuadra (16-12-2026): el hueco de verdad, detrás, en gris y discontinuo, con sus 4 medidas
-  const hq = anexos.length ? null : huecoTorcido(m, B, A);
-  if (hq) {
-    const k0 = Math.min((ancho - 60 - mar) / (cj.x2 - cj.x1), 260 / (cj.y2 - cj.y1)), lx = 34 / k0, ly = 14 / k0;
-    cj.x1 = Math.min(cj.x1, hq.x1 - lx); cj.x2 = Math.max(cj.x2, hq.x2 + lx);
-    cj.y1 = Math.min(cj.y1, hq.y1 - ly); cj.y2 = Math.max(cj.y2, hq.y2 + ly);
-  }
   // fijo inclinado solo: los dos altos con cota por fuera, el de la izquierda a la izquierda (16-12-2026)
   const incl = !anexos.length && esInclinado(tipo, m);
   // Cotas parciales (21-12-2026, informe Revision_dibujos: «Añadir cotas parciales A y A1»): con fijo de arriba, A1 y A a
@@ -744,6 +750,25 @@ function dibujo(tipo, m, ancho = 340, anexos = [], puntos = false, vista = "", m
   const infD = infoDibujo(tipo), parcA = !anexos.length && !incl && !esEscalera(tipo) && (+m.A1 || 0) > 0 && (+m.A || 0) > 0;
   const fl = !anexos.length && infD.fijo_lateral ? (infD.fijo_lateral === "B1" ? [+m.B || 0, +m.B1 || 0] : [(+m.B || 0) / 2, (+m.B || 0) / 2]) : null;
   const parcB = !!fl && fl[0] > 0 && fl[1] > 0, mi = incl || parcA ? 50 : 0;
+  // El tapajuntas va solo por dentro: en la vista desde fuera no se dibuja (11-12-2026, Valentín: «el tapajuntas
+  // solo lo lleva por dentro y solo se ve por dentro»). El enmarcado de tubo sí se ve por los dos lados.
+  // Pero su sitio se guarda igual en las dos vistas, para que la ventana salga del mismo tamaño y a la misma altura
+  // (23-12-2026, Valentín: «haz que los dos dibujos salgan del mismo tamaño», «para todo»): `tramosV` y `mtV` son los de
+  // la vista desde dentro y con ellos se calculan la escala y los márgenes; `tramos` y `mt`, lo que se dibuja en esta.
+  const fuera = vista === "fuera", tramosV = tramosTJ(c.piezas, ladosTJ(m)), mtV = tramosMarcoTJ(c), mtVAct = mtV.tramos.filter(t => t.activo);
+  const tramos = fuera ? [] : tramosV, tramosE = tramosTJ(c.piezas, ladosEnm(m, tipo));
+  const tramosN = tramosV.filter(t => t.activo || m === actual), mar = tramosN.length ? Math.max(margen, 18) : margen;
+  const otros = tramosN.concat(tramosE.filter(t => t.activo)), escala = j => Math.min((ancho - 60 - mar - mi) / (j.x2 - j.x1), 260 / (j.y2 - j.y1));
+  const mtD = tramosMarcoTJ(c, ampliaMarcoTJ(c, otros, escala, 9)), mtDAct = mtD.tramos.filter(t => t.activo);  // la banda del marco como se dibuja
+  const mt = fuera ? {tramos: [], info: null} : mtD, mtAct = fuera ? [] : mtDAct;
+  const cj = cajaTJ(c, otros.concat(mtDAct));
+  // Hueco fuera de escuadra (16-12-2026): el hueco de verdad, detrás, en gris y discontinuo, con sus 4 medidas
+  const hq = anexos.length ? null : huecoTorcido(m, B, A);
+  if (hq) {
+    const k0 = Math.min((ancho - 60 - mar) / (cj.x2 - cj.x1), 260 / (cj.y2 - cj.y1)), lx = 34 / k0, ly = 14 / k0;
+    cj.x1 = Math.min(cj.x1, hq.x1 - lx); cj.x2 = Math.max(cj.x2, hq.x2 + lx);
+    cj.y1 = Math.min(cj.y1, hq.y1 - ly); cj.y2 = Math.max(cj.y2, hq.y2 + ly);
+  }
   const Bt = cj.x2 - cj.x1, At = cj.y2 - cj.y1;
   const k = Math.min((ancho - 60 - mar - mi) / Bt, 260 / At), w = B * k, h = A * k;
   const x0 = mar + mi - cj.x1 * k, y0 = mar - cj.y1 * k;
@@ -760,9 +785,11 @@ function dibujo(tipo, m, ancho = 340, anexos = [], puntos = false, vista = "", m
   const sinDato = (mtVAct.length && mtV.info && !mtV.info.dato) || (tjAct.length && !tjFuera.length);
   const conFuera = (mtV.info?.dato ? mtVAct : []).concat(tjFuera);
   const exV = conFuera.length && !incl && !esEscalera(tipo) ? cajaTJ(c, conFuera) : null, ex = fuera ? null : exV;
+  const exD = ex && mtV.info?.dato && mtDAct.length ? cajaTJ(c, mtDAct.concat(tjFuera)) : ex;  // las líneas de cota, hasta el borde de la banda dibujada
   const notas = [];  // las de la vista desde dentro; en la de fuera no se escriben, solo dejan el mismo sitio
   if (exV) notas.push(`<tspan>hueco: <tspan font-weight="700">${mm(B)} × ${mm(A)}</tspan></tspan>`);
   if (exV && mtV.info?.distintos && mtVAct.length) notas.push(`<tspan font-size="10">distinto ancho: ${mtV.info.distintos.join(" mm, ")} mm (cota con el mayor)</tspan>`);
+  if (mtVAct.length) notas.push(`<tspan font-size="10">tapajuntas del marco ${mtV.info.codigos.join(", ")}</tspan>`);
   if (sinDato) notas.push(`tapajuntas: medida por confirmar`);
   const lmt = notas.length ? 16 + 14 * (notas.length - 1) : 0;
   const W = Bt * k + 60 + mar + mi, H = At * k + 45 + mar + (sube > 0 ? 32 : 0) + lmt + (parcB ? 30 : 0), dy = (cj.y2 - A) * k, dx = (cj.x2 - B) * k;
@@ -783,7 +810,7 @@ function dibujo(tipo, m, ancho = 340, anexos = [], puntos = false, vista = "", m
                      `${i + 1} · ${mm(p.w)}×${mm(p.h)}</text>`;
   });
   if (!puntos) s += numerosTJSVG(tramos, x0, y0, k, {quitados: m === actual});
-  const [cx1, cx2] = ex ? [x0 + ex.x1 * k, x0 + ex.x2 * k] : [x0, x0 + w], [cy1, cy2] = ex ? [y0 + ex.y1 * k, y0 + ex.y2 * k] : [y0, y0 + h];
+  const [cx1, cx2] = exD ? [x0 + exD.x1 * k, x0 + exD.x2 * k] : [x0, x0 + w], [cy1, cy2] = exD ? [y0 + exD.y1 * k, y0 + exD.y2 * k] : [y0, y0 + h];
   s += `<line x1="${cx1}" y1="${y0 + h + dy + 15}" x2="${cx2}" y2="${y0 + h + dy + 15}" stroke="#1f4e79"/>` +
        `<text x="${(cx1 + cx2) / 2}" y="${y0 + h + dy + 30}" text-anchor="middle" fill="#1f4e79">${mm(ex ? ex.x2 - ex.x1 : B)}</text>` +
        (incl ? (() => {  // alto de la derecha (A2) a la derecha y el de la izquierda (A) a la izquierda, cada uno a su largo
@@ -840,8 +867,9 @@ function espejoSVG(svg, W) {
 // Puertas y ventanas abisagradas: dos dibujos, visto desde dentro y visto desde fuera (11-12-2026, Valentín: «quiero que
 // salgan los dos dibujos visto desde dentro y visto desde fuera»). Lo demás, un dibujo como siempre.
 function dibujoVistas(tipo, m, ancho = 340, anexos = [], puntos = false) {
-  const conVistas = t => t && ["ventana", "puerta", "vaivén"].includes(t.clase);
-  if (!conVistas(tipo) && !anexos.some(a => conVistas(a.tipo))) return dibujo(tipo, m, ancho, anexos, puntos);
+  // y los fijos con un marco que trae tapajuntas, que solo se ve por dentro (27-12-2026)
+  const conVistas = (t, x) => t && (["ventana", "puerta", "vaivén"].includes(t.clase) || t.clase === "fijo" && !!marcoTJ(t, x));
+  if (!conVistas(tipo, m) && !anexos.some(a => conVistas(a.tipo, a.m))) return dibujo(tipo, m, ancho, anexos, puntos);
   const d = dibujo(tipo, m, ancho, anexos, puntos, "dentro"), f = dibujo(tipo, m, ancho, anexos, false, "fuera", puntos ? 18 : 10);
   if (!d) return "";
   // Uno al lado del otro; si no caben, se encogen los dos (el SVG tiene viewBox).
@@ -958,14 +986,26 @@ const primerCristal = (lista, t, x) => { const tope = topeCristal(t, x); return 
 const rodillosDe = t => t?.clase !== "corredera" || t.codigo === "AL14-C1K" ? [] :
   (DATOS.rodamientos_serie || {})[t.serie] || (t.serie === "AL19RPT" ? DATOS.rodamientos_al19 || [] : []);
 const LISTAS_TIPO = ["junquillo", "marco", "hoja", "rodamiento", "opcion_herraje", "marco_inferior"], MEDIDAS_TIPO = ["A1", "B1", "N", "M", "C", "D", "TV", "TH", "HT"];
+// Tapajuntas que se añade: el de la serie si lo tiene (1461 en las correderas AL14 y AL15, calculo.tapajuntas_de_serie), si no
+// el primero de la lista. de_serie: es el de la serie; al pasar a un modelo que no lo lleva se quita solo (27-12-2026)
+const tapajuntasNuevo = t => ({perfil: t?.campos?.tapajuntas || (DATOS.tapajuntas || [])[0]?.codigo || "J0212", cara: "interior",
+  lados: LADOS_TJ.map(([k]) => k), quitados: [], auto: true, ...(t?.campos?.tapajuntas ? {de_serie: true} : {})});
+function cambiarPerfilTJ(tj, perfil, t) {  // con la grapa que le toca (o ninguna)
+  tj.perfil = perfil;
+  if (grapaTJ(perfil)) tj.grapa = grapaTJ(perfil); else delete tj.grapa;
+  if (perfil === t?.campos?.tapajuntas) tj.de_serie = true; else delete tj.de_serie;
+}
 function recordarCampos(x, rec, med = x) {
+  if (DATOS.tipos.find(q => q.codigo === x.tipo)?.campos?.tapajuntas) rec.tj = x.tapajuntas || false;  // false: quitado a mano
   rec.porTipo = rec.porTipo || {}; rec.med = rec.med || {};
   rec.porTipo[x.tipo] = Object.fromEntries(LISTAS_TIPO.map(k => [k, x[k] || ""]));
-  for (const k of MEDIDAS_TIPO) if (+med[k]) rec.med[k] = +med[k];
+  for (const k of MEDIDAS_TIPO) if (+med[k] && k !== "M") rec.med[k] = +med[k];
+  rec.M = {...rec.M, [x.tipo]: +med.M || 0};  // filas o lamas puestas a mano: solo valen en su modelo (27-12-2026)
 }
 function restaurarCampos(x, t, rec, med = x) {  // x.tipo ya es el nuevo
   const usa = [...(t?.medidas || []), ...(t?.clase === "fijo" ? ["TV", "TH", "HT"] : [])];
   for (const k of MEDIDAS_TIPO) if (usa.includes(k) && !+med[k] && rec.med?.[k]) med[k] = rec.med[k];
+  if (usa.includes("M")) med.M = rec.M?.[x.tipo] || 0;
   for (const [k, v] of Object.entries(rec.porTipo?.[x.tipo] || {})) if (v) x[k] = v;
 }
 const fotoCampos = x => JSON.parse(JSON.stringify({tipo: x.tipo, cristal: x.cristal || null, reticula: x.reticula || null,
@@ -1001,6 +1041,18 @@ function ajustarCampos(x, t, asi, rec) {
   } else if (!x.reticula?.ancho && rec.reticula && llevaReticula(t, x)) {
     x.reticula = rec.reticula; rec.reticula = null; dicho.push("Se vuelve a poner la retícula que habías elegido.");
   }
+  // tapajuntas de la serie (27-12-2026, Valentín: «ponerlo automatico y que se pueda editar»): solo al elegir el modelo. Un
+  // trabajo guardado se queda como estaba, y el que se quita o se cambia a mano no vuelve
+  if (rec.tjTipo !== x.tipo) {
+    const va = t.campos?.tapajuntas, abierto = rec.tjTipo === undefined && asi.tipo === x.tipo;
+    rec.tjTipo = x.tipo;
+    if (!abierto && va && !x.tapajuntas && rec.tj !== false) {
+      x.tapajuntas = rec.tj?.de_serie ? rec.tj : tapajuntasNuevo(t);
+      dicho.push(`${t.codigo} lleva el tapajuntas ${va}: ya está puesto, por dentro y en los cuatro lados. Se puede quitar o cambiar.`);
+    } else if (!abierto && !va && x.tapajuntas?.de_serie) {
+      dicho.push(`El tapajuntas ${x.tapajuntas.perfil} no es de ${t.codigo}: se quita.`); x.tapajuntas = null;
+    }
+  }
   // junquillo a mano que no deja sitio al cristal
   const c = llevaCristal(t) ? datosCristal(x.cristal) : null;
   if (x.junquillo && c && !junquilloSirve(t, x, x.junquillo, c) && !(mismoCristal && igual("junquillo"))) {
@@ -1012,7 +1064,8 @@ function ajustarCampos(x, t, asi, rec) {
 }
 // Pieza añadida que cambia de serie o de tipo: fuera lo que el nuevo no usa
 function limpiarPieza(a, t) {
-  for (const q of ["A1", "B1", "N", "M"]) if (!t?.medidas.includes(q)) a[q] = 0;
+  for (const q of ["A1", "B1", "N"]) if (!t?.medidas.includes(q)) a[q] = 0;
+  a.M = 0;  // filas o lamas puestas a mano: eran del otro modelo
   if (t?.clase !== "fijo") for (const q of ["TV", "TH", "HT"]) delete a[q];
   if (!marcosInf(t).some(q => q.codigo === a.marco_inferior)) delete a.marco_inferior;
   if (!llevaCristal(t)) { a.cristal_propio = false; a.cristal = null; }
