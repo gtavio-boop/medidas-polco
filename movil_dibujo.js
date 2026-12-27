@@ -543,12 +543,51 @@ function tramosBajoPuerta(piezas) {
   return contornoTJ(piezas).filter(t => t.lado === "abajo" && piezas.some(p => ["puerta", "vaivén"].includes(p.tipo?.clase) &&
     Math.abs(p.y + p.h - t.c) < 1e-6 && Math.min(t.b, p.x + p.w) - Math.max(t.a, p.x) > 1e-6)).map(t => t.n);
 }
+// Pieza sola que no es un rectángulo: fijo inclinado o descuadrada (27-12-2026, Valentín: «no me sale el tapajuntas en el
+// dibujo»). Sus 4 esquinas por fuera del marco en mm, y hacia abajo: arriba izq., arriba der., abajo der., abajo izq. Así el
+// lado i (arriba, derecha, abajo, izquierda) va de la esquina i a la i+1, en el orden de los números del tapajuntas.
+function figuraSola(piezas) {
+  if (piezas.length !== 1) return null;
+  const {tipo, m} = piezas[0];
+  if (esCuad(tipo, m)) {
+    const f = formaCuad(m); if (!f.ok) return null;
+    const x1 = Math.min(...f.P.map(p => p[0])), y2 = Math.max(...f.P.map(p => p[1]));
+    return [3, 2, 1, 0].map(i => [f.P[i][0] - x1, y2 - f.P[i][1]]);
+  }
+  if (!esInclinado(tipo, m)) return null;
+  const b = +m.B || 0, hl = +m.A || 0, hr = +m.A2 || 0, h = Math.max(hl, hr);
+  return b > 0 && hl > 0 && hr > 0 ? [[0, h - hl], [b, h - hr], [b, h], [0, h]] : null;
+}
+// Bandas por fuera de esa figura: w[i] = lo que sale cada lado (0 = no lleva). En las esquinas el corte va de la de dentro a
+// la de fuera; si el lado de al lado no lleva, recto (o siguiendo su línea, si «sigue»). Igual que calculo.contorno_poligono.
+const LADOS_FIG = ["arriba", "derecha", "abajo", "izquierda"];
+function bandasFigura(P, w, sigue = false) {
+  const L = P.map((p, i) => { const q = P[(i + 1) % 4], l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, u = [(q[0] - p[0]) / l, (q[1] - p[1]) / l];
+    return {l, u, n: [u[1], -u[0]]}; });  // n: hacia fuera (y hacia abajo)
+  const fuera = (i, j, k) => {  // la línea de fuera del lado i, donde llega al lado j, junto a la esquina k
+    const a = [P[k][0] + w[i] * L[i].n[0], P[k][1] + w[i] * L[i].n[1]];
+    if (!w[j] && !sigue) return a;
+    const den = L[i].u[0] * L[j].n[0] + L[i].u[1] * L[j].n[1];
+    if (Math.abs(den) < 1e-9) return a;
+    const t = (w[j] - w[i] * (L[i].n[0] * L[j].n[0] + L[i].n[1] * L[j].n[1])) / den;
+    return [a[0] + t * L[i].u[0], a[1] + t * L[i].u[1]];
+  };
+  return LADOS_FIG.map((lado, i) => {
+    const k = (i + 1) % 4, e0 = fuera(i, (i + 3) % 4, i), e1 = fuera(i, k, k);
+    return {n: i + 1, lado, q: [P[i], P[k], e1, e0], largo: Math.round(L[i].l * 10) / 10, nor: L[i].n, fuera: [e0, e1],
+            medio: [(P[i][0] + P[k][0]) / 2 + L[i].n[0] * w[i] / 2, (P[i][1] + P[k][1]) / 2 + L[i].n[1] * w[i] / 2]};
+  });
+}
 // Trapecios del tapajuntas en mm (mismas coordenadas que colocar()); activo = lleva tapajuntas
 function tramosTJ(piezas, tj) {
   if (!tj.w) return [];
   const w = tj.w, segs = contornoTJ(piezas);
   const activo = t => tj.lados.includes(t.lado) && !tj.quitados.includes(t.n);
-  const act = new Set(segs.filter(activo).map(t => t.n));
+  const act = new Set(segs.filter(activo).map(t => t.n)), fig = figuraSola(piezas);
+  if (fig) {  // inclinado o descuadrada: los tramos siguen los lados de verdad; los que no lleva, sueltos y rectos
+    const con = bandasFigura(fig, LADOS_FIG.map((_, i) => act.has(i + 1) ? w : 0)), sin = i => bandasFigura(fig, LADOS_FIG.map((_, j) => j === i ? w : 0))[i];
+    return con.map((t, i) => { const x = act.has(t.n) ? t : sin(i); return {n: t.n, lado: t.lado, q: x.q, activo: act.has(t.n), ancho: w, largo: t.largo, centro: x.medio, nor: t.nor}; });
+  }
   return segs.map(t => {
     const hz = horizTJ(t.lado), [nx, ny] = DIR_TJ[t.lado], [dx, dy] = hz ? [1, 0] : [0, 1];
     const e = t.puntas.map(p => act.has(t.n) && act.has(p.vecino) ? (p.fuera ? 1 : -1) : 0);
@@ -570,7 +609,7 @@ function tapajuntasSVG(tramos, x0, y0, k, o = {}) {
 // tapajuntas salga estrecho (23-12-2026: el marco los tapaba a medias).
 function numerosTJSVG(tramos, x0, y0, k, o = {}) {
   return tramos.filter(t => t.activo || o.quitados).map(t => {
-    const [nx, ny] = DIR_TJ[t.lado], mas = Math.max(0, 9 - t.ancho * k / 2);
+    const [nx, ny] = t.nor || DIR_TJ[t.lado], mas = Math.max(0, 9 - t.ancho * k / 2);
     const cx = x0 + t.centro[0] * k + nx * mas, cy = y0 + t.centro[1] * k + ny * mas;
     return `<g${o.quitados ? ` data-tj-n="${t.n}" style="cursor:pointer"><title>${t.activo ? "Quitar" : "Poner"} el tapajuntas ${t.n}</title>` : ">"}` +
            `<circle cx="${cx}" cy="${cy}" r="7.5" fill="${t.activo ? "#34495e" : "#fff"}" stroke="#34495e"/>` +
@@ -904,15 +943,34 @@ function cuadSVG(tipo, m, ancho = 340, vista = "", mini = false, alto = 260) {
   if (!f.ok) return "";
   const P = f.P, xs = P.map(p => p[0]), ys = P.map(p => p[1]);
   const bx1 = Math.min(...xs), bx2 = Math.max(...xs), by1 = Math.min(...ys), by2 = Math.max(...ys);
-  const mar = mini ? 4 : 44, k = Math.min((ancho - 2 * mar) / (bx2 - bx1), (alto - (mini ? 8 : 40)) / (by2 - by1));
-  const W = mini ? ancho : (bx2 - bx1) * k + 2 * mar, H = mini ? alto : (by2 - by1) * k + 2 * mar + 26;
-  const ox = mini ? (ancho - (bx2 - bx1) * k) / 2 : mar, oy = mini ? (alto - (by2 - by1) * k) / 2 : mar;
+  // Tapajuntas, marco con tapajuntas y enmarcado, torcidos (27-12-2026, Valentín: «no me sale el tapajuntas en el dibujo»).
+  // Como en la recta: el tapajuntas solo se ve desde dentro, pero guarda su sitio en las dos vistas.
+  const c0 = {...colocar(tipo, m), ancho: bx2 - bx1, alto: by2 - by1}, fig = figuraSola(c0.piezas), v = f.v, fuera = vista === "fuera", editando = !mini && m === actual;
+  const tramosV = tramosTJ(c0.piezas, ladosTJ(m)), tramosE = tramosTJ(c0.piezas, ladosEnm(m, tipo));
+  const otros = tramosV.filter(t => t.activo || editando).concat(tramosE.filter(t => t.activo));
+  const r1 = x => mm(Math.round(x * 10) / 10), anchoTxt = (t, fs = 11) => String(t).length * fs * 0.56;
+  const px = mini ? 4 : 20 + anchoTxt("1000,0"), py = mini ? 4 : 34;
+  const escala = j => Math.min((ancho - 2 * px) / (j.x2 - j.x1), (mini ? alto - 8 : 260) / (j.y2 - j.y1));
+  const amplia = ampliaMarcoTJ(c0, otros, escala, mini ? 5 : 9), mt = tramosMarcoTJ(c0, amplia), mtAct = mt.tramos.filter(t => t.activo);
+  const cj = cajaTJ(c0, otros.concat(mtAct)), k = escala(cj);
+  // Cotas: por fuera con el tapajuntas en la vista donde se ve, y debajo el hueco (norma del 18-12-2026)
+  const tjAct = tramosV.filter(t => t.activo), pTJ = tjAct.length ? (DATOS?.tapajuntas || []).find(x => x.codigo === m.tapajuntas.perfil) : null;
+  const solTJ = pTJ && pTJ.grapa ? ({standard: 10, minima: 4}[m.tapajuntas.grapa || pTJ.grapa] ?? 10) : 10;
+  const sale = LADOS_FIG.map(l => Math.max(0, tjAct.some(t => t.lado === l) && pTJ?.ancho > solTJ ? pTJ.ancho - solTJ : 0, mt.info?.dato ? mtAct.find(t => t.lado === l)?.w || 0 : 0));
+  const conFuera = sale.some(x => x > 0), sinDato = (mtAct.length && !mt.info.dato) || (tjAct.length && !(pTJ?.ancho > solTJ));
+  const notas = [];
+  if (conFuera) notas.push(`hueco: arriba ${r1(v.LAR)} · abajo ${r1(v.LAB)}`, `izquierda ${r1(v.LIZ)} · derecha ${r1(v.LDE)}`);
+  if (mtAct.length) notas.push(`tapajuntas del marco ${mt.info.codigos.join(", ")}`);
+  if (sinDato) notas.push("tapajuntas: medida por confirmar");
+  const conHojas = ["ventana", "puerta", "vaivén"].includes(tipo.clase), pie = 8 + 14 * notas.length + (conHojas ? 15 : 0) + 15;
+  const wd = (cj.x2 - cj.x1) * k, hd = (cj.y2 - cj.y1) * k, W = mini ? ancho : Math.max(wd + 2 * px, 210), H = mini ? alto : hd + 2 * py + pie;
+  const ox = (W - wd) / 2 - cj.x1 * k, oy = (mini ? (alto - hd) / 2 : py) - cj.y1 * k;
   const T = p => [ox + (p[0] - bx1) * k, oy + (by2 - p[1]) * k];  // y hacia abajo
   const pts = Q => Q.map(T).map(q => q.map(x => x.toFixed(1)).join(",")).join(" ");
   const col = mini ? "#a0805a" : "#333", hojaC = mini ? "#a0805a" : "#555", tri = mini ? "#a0805a" : "#999", ins = (mini ? 3 : 4) / k;
   let s = mini ? `<svg width="${W}" height="${H}">` : `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="font:11px sans-serif">`;
+  s += enmarcadoSVG(tramosE, ox, oy, k, mini) + (fuera ? "" : marcoTJSVG(mt, ox, oy, k, mini) + tapajuntasSVG(tramosV, ox, oy, k, {fino: mini, quitados: editando}));
   s += `<polygon points="${pts(P)}" fill="${mini ? "#fffdf8" : "#eef5fb"}" stroke="${col}" stroke-width="2"/>`;
-  const conHojas = ["ventana", "puerta", "vaivén"].includes(tipo.clase);
   const n = conHojas ? Math.max(1, (tipo.medidas || []).includes("N") ? (+m.N || 2) : tipo.hojas || 1) : 1;
   const comps = n > 1 ? cuadPartes(P, n) : [P];
   const abreFuera = /-TL1$/.test(tipo.codigo) || (tipo.apertura ? m.apertura === "exterior" : m.abre === "fuera");
@@ -944,31 +1002,35 @@ function cuadSVG(tipo, m, ancho = 340, vista = "", mini = false, alto = 260) {
       const e = mini ? 0.6 : 1, alt = Math.hypot(otro[1][0] - otro[0][0], otro[1][1] - otro[0][1]);
       const t = puertaM && tipo.clase === "puerta" ? Math.min(0.7, 1050 / Math.max(1, alt)) : 0.5;
       const c = T(izq ? mid(otro[0], otro[1], t) : mid(otro[1], otro[0], t)), dir = izq ? -1 : 1;
-      s += `<rect x="${c[0] - 2.5 * e - dir * 6 * e}" y="${c[1] - 9 * e}" width="${5 * e}" height="${18 * e}" rx="${2 * e}" fill="${col}"/>` +
-           `<line x1="${c[0] - dir * 6 * e}" y1="${c[1] - 4 * e}" x2="${c[0] - dir * 6 * e + dir * 15 * e}" y2="${c[1] - 4 * e}" stroke="${col}" stroke-width="${3.5 * e}" stroke-linecap="round"/>`;
+      s += `<rect x="${c[0] - 2.5 * e + dir * 6 * e}" y="${c[1] - 9 * e}" width="${5 * e}" height="${18 * e}" rx="${2 * e}" fill="${col}"/>` +
+           `<line x1="${c[0] + dir * 6 * e}" y1="${c[1] - 4 * e}" x2="${c[0] + dir * 21 * e}" y2="${c[1] - 4 * e}" stroke="${col}" stroke-width="${3.5 * e}" stroke-linecap="round"/>`;
     }
   });
   if (mini) return s + "</svg>";
-  // los 4 lados por fuera, en su lado, y los ángulos en las esquinas
-  const v = f.v, nombres = ["LAB", "LDE", "LAR", "LIZ"];
-  P.forEach((p, i) => {
-    const q = P[(i + 1) % 4], a = T(p), b = T(q), l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-    const nx = -(b[1] - a[1]) / l, ny = (b[0] - a[0]) / l;  // hacia fuera en pantalla (y hacia abajo: el giro cambia)
-    const o = 12, ax = a[0] + nx * o, ay = a[1] + ny * o, bx = b[0] + nx * o, by = b[1] + ny * o;
-    s += `<line x1="${ax.toFixed(1)}" y1="${ay.toFixed(1)}" x2="${bx.toFixed(1)}" y2="${by.toFixed(1)}" stroke="#1f4e79"/>` +
-         `<text x="${((ax + bx) / 2 + nx * 13).toFixed(1)}" y="${((ay + by) / 2 + ny * 13 + 4).toFixed(1)}" text-anchor="middle" fill="#1f4e79" data-cota="${nombres[i]}">${mm(Math.round(v[nombres[i]] * 10) / 10)}</text>`;
+  if (!fuera) s += numerosTJSVG(tramosV, ox, oy, k, {quitados: editando});
+  // Los 4 lados y los ángulos, por fuera de todo (27-12-2026: el ángulo se montaba con la bisagra y la cota con su línea).
+  // Cada texto se separa de su línea lo que ocupa en esa dirección. La línea va a 12 puntos de lo que haya dibujado en su lado.
+  const S = p => [ox + p[0] * k, oy + p[1] * k];
+  const dibujado = LADOS_FIG.map(l => Math.max(0, ...otros.filter(t => t.lado === l).map(t => t.ancho), ...mtAct.filter(t => t.lado === l).map(t => t.w * amplia)));
+  const E = bandasFigura(fig, fuera ? [0, 0, 0, 0] : sale, true), D = bandasFigura(fig, dibujado, true), nombres = ["LAR", "LDE", "LAB", "LIZ"];
+  const angs = ["GRI", "GRD", "GAD", "GAI"], ocupa = (nx, ny, txt, fs) => Math.abs(nx) * anchoTxt(txt, fs) / 2 + Math.abs(ny) * fs / 2;
+  E.forEach((t, i) => {
+    const [nx, ny] = t.nor, o = (dibujado[i] - (fuera ? 0 : sale[i])) * k + 12, [a, b] = t.fuera.map(S).map(q => [q[0] + nx * o, q[1] + ny * o]);
+    const medida = Math.hypot(t.fuera[1][0] - t.fuera[0][0], t.fuera[1][1] - t.fuera[0][1]), txt = r1(fuera || !conFuera ? v[nombres[i]] : medida), e = 5 + ocupa(nx, ny, txt, 11);
+    s += `<line x1="${a[0].toFixed(1)}" y1="${a[1].toFixed(1)}" x2="${b[0].toFixed(1)}" y2="${b[1].toFixed(1)}" stroke="#1f4e79"/>` +
+         `<text x="${((a[0] + b[0]) / 2 + nx * e).toFixed(1)}" y="${((a[1] + b[1]) / 2 + ny * e + 4).toFixed(1)}" text-anchor="middle" fill="#1f4e79" data-cota="${nombres[i]}">${txt}</text>`;
   });
-  P.forEach((p, i) => {
-    const a = T(p), b = T(P[(i + 1) % 4]), c = T(P[(i + 3) % 4]), u = [b[0] - a[0], b[1] - a[1]], w = [c[0] - a[0], c[1] - a[1]];
-    const lu = Math.hypot(...u) || 1, lw = Math.hypot(...w) || 1, bi = [u[0] / lu + w[0] / lw, u[1] / lu + w[1] / lw], lb = Math.hypot(...bi) || 1;
-    const g = v[CUAD_ANG[i]], txt = mm(Math.round(g * 10) / 10) + "°", lejos = Math.abs(g - 90) > 10;
-    s += `<text x="${(a[0] + bi[0] / lb * 30).toFixed(1)}" y="${(a[1] + bi[1] / lb * 30 + 4).toFixed(1)}" text-anchor="middle" font-size="10" fill="${lejos ? "#c00" : "#8a4b08"}" data-angulo="${CUAD_ANG[i]}">${txt}</text>`;
+  D.forEach((t, i) => {  // el ángulo de la esquina i, en la diagonal por fuera
+    const a = S(t.fuera[0]), n0 = D[(i + 3) % 4].nor, l = Math.hypot(n0[0] + t.nor[0], n0[1] + t.nor[1]) || 1, nx = (n0[0] + t.nor[0]) / l, ny = (n0[1] + t.nor[1]) / l;
+    const g = v[angs[i]], txt = r1(g) + "°", e = 11 + ocupa(nx, ny, txt, 10);
+    s += `<text x="${(a[0] + nx * e).toFixed(1)}" y="${(a[1] + ny * e + 3.5).toFixed(1)}" text-anchor="middle" font-size="10" fill="${Math.abs(g - 90) > 10 ? "#c00" : "#8a4b08"}" data-angulo="${angs[i]}">${txt}</text>`;
   });
+  if (!fuera) s += notas.map((t, i) => `<text x="${W / 2}" y="${H - pie + 12 + 14 * i}" text-anchor="middle" font-size="10" fill="#4f6070">${t}</text>`).join("");
   if (conHojas) {
     const txt = tipo.clase === "vaivén" ? "abre a los dos lados" : (m.apertura === "oscilo" && tipo.apertura ? "oscilobatiente, " : "") + "abre hacia " + (abreFuera ? "fuera" : "dentro");
     s += `<text x="${W / 2}" y="${H - 22}" text-anchor="middle" font-size="12" font-weight="600" fill="${abreFuera ? "#b5651d" : "#1f4e79"}">${txt}</text>`;
   }
-  s += `<text x="${W / 2}" y="${H - 7}" text-anchor="middle" font-size="10" fill="${f.no_cuadra.length ? "#c00" : "#4f6070"}">descuadrada${f.no_cuadra.length ? ": las medidas no cuadran (mira el aviso)" : ""}${m.tapajuntas?.perfil ? " · tapajuntas calculado como recto" : ""}</text>`;
+  s += `<text x="${W / 2}" y="${H - 7}" text-anchor="middle" font-size="10" fill="${f.no_cuadra.length ? "#c00" : "#4f6070"}">descuadrada${f.no_cuadra.length ? ": las medidas no cuadran (mira el aviso)" : ""}</text>`;
   return vista === "fuera" ? espejoSVG(s + "</svg>", W) : s + "</svg>";
 }
 const altoPieza = (t, m) => esInclinado(t, m) ? Math.max(+m.A || 0, +m.A2 || 0) : (+m.A || 0);
@@ -1040,13 +1102,10 @@ function tramosMarcoTJ(c, f = 1) {
     const q = [P0, P1, [P1[0] + nx * w + d[0] * e1, P1[1] + ny * w + d[1] * e1], [P0[0] + nx * w + d[0] * e0, P0[1] + ny * w + d[1] * e0]];
     return {n: n + 1, lado: tz.lado, q, activo: w > 0, w: w / f, largo: tz.b - tz.a};
   });
-  // fijo inclinado solo: la banda de arriba sigue la inclinación (27-12-2026)
-  const p0 = c.piezas[0];
-  if (c.piezas.length === 1 && esInclinado(p0.tipo, p0.m)) {
-    const w = con[0].t.w * f, b = p0.w, h = p0.h, hl = +p0.m.A || 0, hr = +p0.m.A2 || 0, y = x => h - hl + (hl - hr) * x / b, sec = Math.hypot(b, hl - hr) / b;
-    const [TL, TR, BR, BL] = [[0, y(0)], [b, y(b)], [b, h], [0, h]], [tl, tr, br, bl] = [[-w, y(-w) - w * sec], [b + w, y(b + w) - w * sec], [b + w, h + w], [-w, h + w]];
-    const Q = {arriba: [TL, TR, tr, tl], derecha: [TR, BR, br, tr], abajo: [BL, BR, br, bl], izquierda: [TL, BL, bl, tl]};
-    for (const t of tramos) t.q = Q[t.lado];
+  // fijo inclinado o descuadrada: la banda sigue los lados de verdad (27-12-2026)
+  const fig = figuraSola(c.piezas);
+  if (fig) for (const t of bandasFigura(fig, LADOS_FIG.map(l => { const x = tramos.find(y => y.lado === l); return x?.activo ? x.w * f : 0; }), true)) {
+    const x = tramos.find(y => y.lado === t.lado); if (x) { x.q = t.q; x.largo = t.largo; }
   }
   const anchos = unicos(tramos.filter(t => t.activo).map(t => t.w));
   return {tramos, info: {codigos: unicos(con.map(x => x.t.codigo)), dato: con.every(x => x.t.dato),

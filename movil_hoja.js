@@ -75,7 +75,7 @@ const cristalTrabajo = v => [v.cristal.descripcion || "sin cristal", ...(v.anexo
 // Trabajos cuyo modelo no está en el programa: en el papel del cliente y en la hoja salen en una lista aparte, nunca se pierden
 const cajaDesconocidos = taller => (resultado.desconocidos || []).map(x => `<div class=bloque style="border:2px solid #c00"><b>${taller ? "V" : ""}${x.n}. ${taller ? `Modelo desconocido: ${esc(x.tipo)}` : "Trabajo por definir"}</b>${x.ubicacion ? " — " + esc(x.ubicacion) : ""}` +
   (taller ? `<div class="aviso error">⚠️ ${esc(x.texto)}</div>` : `<br>Pendiente de confirmar el modelo. No está incluido en el total.`) + `</div>`).join("");
-const avisosFuertes = v => (v.avisos || []).filter(a => /^(Pieza \d+[^:]*: )?(Techo (sin cristal|con «)|Techo: cada cristal|Hueco muy descuadrado|Falta por confirmar: las medidas de la forma descuadrada|Esquina muy torcida|Barandilla de cristal por encima)/.test(a));
+const avisosFuertes = v => (v.avisos || []).filter(a => /^(Pieza \d+[^:]*: )?(Techo (sin cristal|con «)|Techo: cada cristal|Hueco muy descuadrado|Falta por confirmar: las medidas de la forma descuadrada|Esquina muy torcida|Esquina torcida del (tapajuntas|enmarcado)|Barandilla de cristal por encima)/.test(a));
 function medidasTexto(v) {
   const tr = v.tipo?.clase === "fijo" && !v.anexos?.length ? travFijo(v.medidas) : null;
   const txt = medidasTexto0(v);
