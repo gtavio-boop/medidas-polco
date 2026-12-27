@@ -814,7 +814,7 @@ function pintarHoja() {
   if (!vieja && hojaNueva(h)) { const a = {...abiertas(), [h.hoja]: h.huella}; for (const k of Object.keys(a)) if (!hojaDe(k)) delete a[k]; localStorage.setItem("polco_hojas_abiertas", JSON.stringify(a)); }
   actual = null;
   $("#pantalla").innerHTML = `<div class="fila no-papel" style="margin-bottom:12px"><button class="boton claro" style="margin:0" id="h-imprimir">🖨 Imprimir</button>${esAdmin() ? `<button class="boton claro" style="margin:0" id="h-mandar">📤 Mandar a…</button>` : ""}</div>
-    <p class="gris no-papel" id="h-otra" style="margin:-4px 4px 12px"${vista.impresa ? "" : " hidden"}>¿No se ha abierto la ventana de imprimir? <button class="quitar" style="color:var(--texto);border-color:var(--borde)" id="h-archivo">Compartir como archivo</button></p>` +
+    <p class="gris no-papel" id="h-otra" style="margin:-4px 4px 12px"${vista.impresa || conPDF() ? "" : " hidden"}>${conPDF() ? textoPDF : textoVentana}</p>` +
     (vieja ? `<div class="aviso">⚠️ <b>La oficina ha cambiado esta hoja</b> y no se ha podido bajar la nueva. Conéctate a internet antes de cortar.</div>` : "") +
     (cs.length ? `<div class="tarjeta" id="h-cambios"><b>✏️ Cambios apuntados</b>` + cs.map(c => `<div class="cambio">${esc(cambioTexto(c))}<br><span class="gris">${c.sin_enviar ? "⏳ sin enviar: saldrá con internet" : `${esc(c.quien || "")} · ${esc(cuandoCorto(c.cuando))} · ${String(c.k).startsWith("verificado:") ? (c.hecho ? "✔ visto por Valentín" : "avisado Valentín") : c.hecho ? "✔ revisado por la oficina" : "avisada la oficina"}`}</span>${(c.mio || esAdmin()) && !c.hecho && (c.sin_enviar || !String(c.k).startsWith("verificado:")) ? `<br><button class="quitar no-papel" data-quitar-cambio="${esc(c.id)}">Quitar</button>` : ""}</div>`).join("") + `</div>` : "") +
     `<p class="gris no-papel" style="margin:4px">Toca una medida para apuntar un cambio.</p>
@@ -826,8 +826,7 @@ function pintarHoja() {
   barras.innerHTML = hojaTaller(JSON.parse(JSON.stringify(g.paquete)), true);
   const barrasPapel = barras.querySelector(".corte-opt"), barrasPantalla = doc.querySelector(".corte-opt");
   if (barrasPapel && barrasPantalla) { barrasPapel.classList.add("solo-papel"); barrasPantalla.classList.add("no-papel"); barrasPantalla.after(barrasPapel); }
-  $("#h-imprimir").onclick = () => imprimirHoja(h);
-  $("#h-archivo").onclick = () => compartirHoja(h);
+  enlazarImprimir(h);
   if ($("#h-mandar")) $("#h-mandar").onclick = () => { ir("mandar", {k: h.hoja}); mirarSolicitudes(false).then(ok => { if (vista.p === "mandar" && vista.k === h.hoja) { vista.fallo = !ok; vista.traida = true; pintar(); } }); };
   doc.querySelectorAll("tr[data-k]").forEach(tr => tr.onclick = () => ir("cambio", {k: h.hoja, trabajo: +tr.closest("[data-v]").dataset.v, que: tr.dataset.k}));
   // lo que hay que verificar (26-12-2026): se apunta aquí como hecho y le sale a Valentín en su POLCO
@@ -861,27 +860,124 @@ function pintarHoja() {
   });
 }
 // Imprimir desde el móvil (27-12-2026, Valentín: «ponerle un boton de imprimir, para que se pueda imprimir desde el movil»):
-// la ventana de imprimir del propio teléfono (AirPrint en iPhone, la impresora o «Guardar como PDF» en Android). La app
-// instalada en algunos iPhone no la abre: entonces se comparte la hoja como archivo, y desde ahí se imprime.
+// la ventana de imprimir del propio teléfono (AirPrint en iPhone, la impresora o «Guardar como PDF» en Android). En algunos
+// iPhone no se abre (27-12-2026: a Gustavo sí, a Valentín no): ahí la hoja se hace en PDF en el propio móvil y se imprime
+// desde el menú de compartir. Quien lo usa una vez ya no vuelve a pasar por la ventana (IMPRIMIR_PDF).
 const nombreHoja = h => ["Hoja de trabajo", h.resumen?.numero, h.resumen?.cliente].filter(Boolean).join(" ").replace(/[\\/:*?"<>|]+/g, "-");
+const IMPRIMIR_PDF = "polco_imprimir_pdf", conPDF = () => localStorage.getItem(IMPRIMIR_PDF) === "si";
+let pdfHecho = null, pdfHaciendo = false;  // {contenido, archivo}: el último PDF, para no repetirlo si la hoja no ha cambiado
 function imprimirHoja(h) {
+  if (conPDF()) return imprimirPDF(h);
   const antes = document.title;
   document.title = nombreHoja(h);  // con ese nombre se guarda el PDF
   vista.impresa = true; $("#h-otra").hidden = false;
   window.addEventListener("afterprint", () => { document.title = antes; }, {once: true});
   try { window.print(); } catch { document.title = antes; }
 }
-async function compartirHoja(h) {
-  const nombre = nombreHoja(h) + ".html";
-  // en el archivo, siempre con el aspecto de la hoja en papel
-  const css = document.querySelector("style").textContent.replace("@media print", "@media all");
-  const archivo = new File([`<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><base href="${esc(location.href)}"><title>${esc(nombreHoja(h))}</title><style>${css}</style></head><body><main>${$("#pantalla").innerHTML}</main></body></html>`], nombre, {type: "text/html"});
+async function imprimirPDF(h) {
+  if (pdfHaciendo) return;
+  const k = h.hoja, sigue = () => vista.p === "hoja" && vista.k === k, papel = $("#pantalla").cloneNode(true);
+  papel.querySelectorAll(".no-papel").forEach(e => e.remove());
+  const contenido = papel.innerHTML;
+  if (pdfHecho?.contenido !== contenido) {
+    const pon = t => { const b = sigue() && $("#h-imprimir"); if (b) { b.disabled = t !== ""; b.textContent = t || "🖨 Imprimir"; } };
+    pdfHaciendo = true; pdfHecho = null; pon("Preparando el PDF…");
+    try { pdfHecho = {contenido, archivo: new File([await hojaPDF(contenido, (n, de) => pon(`Preparando el PDF… ${n} de ${de}`))], nombreHoja(h) + ".pdf", {type: "application/pdf"})}; }
+    catch (e) { console.warn(e); alert("No se ha podido preparar el PDF. Si es la primera vez, hace falta internet."); return; }
+    finally { pdfHaciendo = false; pon(""); }
+    if (!sigue()) return;
+    localStorage.setItem(IMPRIMIR_PDF, "si"); $("#h-otra").hidden = false; $("#h-otra").innerHTML = textoPDF; enlazarImprimir(h);
+  }
+  const archivo = pdfHecho.archivo;
   if (navigator.canShare?.({files: [archivo]})) {
-    try { return await navigator.share({files: [archivo], title: nombreHoja(h)}); } catch (e) { if (e.name === "AbortError") return; }
+    try { return await navigator.share({files: [archivo]}); }
+    catch (e) {
+      if (e.name === "AbortError") return;
+      if (e.name === "NotAllowedError") { const b = $("#h-imprimir"); if (b) b.textContent = "🖨 PDF listo: pulsa otra vez"; return; }  // el iPhone solo abre el menú justo al pulsar
+    }
   }
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(archivo); a.download = nombre; document.body.appendChild(a); a.click();
-  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+  a.href = URL.createObjectURL(archivo); a.download = archivo.name; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 20000);
+}
+const textoPDF = `En el menú que se abre, elige <b>Imprimir</b>. <button class="quitar" style="color:var(--texto);border-color:var(--borde)" id="h-ventana">Usar la ventana de imprimir</button>`;
+const textoVentana = `¿No se ha abierto la ventana de imprimir? <button class="quitar" style="color:var(--texto);border-color:var(--borde)" id="h-pdf">Imprimir en PDF</button>`;
+function enlazarImprimir(h) {
+  $("#h-imprimir").onclick = () => imprimirHoja(h);
+  if ($("#h-pdf")) $("#h-pdf").onclick = () => imprimirPDF(h);
+  if ($("#h-ventana")) $("#h-ventana").onclick = () => { localStorage.removeItem(IMPRIMIR_PDF); $("#h-otra").innerHTML = textoVentana; enlazarImprimir(h); imprimirHoja(h); };
+}
+const cargarHtml2canvas = () => globalThis.html2canvas ? Promise.resolve() : new Promise((ok, mal) => {
+  const s = document.createElement("script"); s.src = "movil_html2canvas.js"; s.onload = ok; s.onerror = () => { s.remove(); mal(new Error("html2canvas")); }; document.head.appendChild(s);
+});
+// La hoja en papel (los mismos estilos de imprimir) en un marco aparte, una foto por página A4 y las fotos en un PDF.
+async function hojaPDF(contenido, avance) {
+  await cargarHtml2canvas();
+  const ANCHO = 703, ALTO = 1024, marco = document.createElement("iframe");  // puntos que caben en un A4 con sus márgenes
+  marco.style.cssText = `position:fixed;left:-9999px;top:0;width:${ANCHO}px;height:${ALTO}px;border:0`;
+  try {
+    const css = document.querySelector("style").textContent.replace("@media print", "@media all");
+    const lista = new Promise(ok => marco.onload = ok);
+    marco.srcdoc = `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><base href="${esc(location.href)}"><style>${css}</style></head><body><main>${contenido}</main></body></html>`;
+    document.body.appendChild(marco); await lista;
+    const d = marco.contentDocument;
+    // el inglete de la leyenda va recortado con CSS, que en la foto no sale: se dibuja
+    for (const i of d.querySelectorAll(".leyenda-corte i")) if (marco.contentWindow.getComputedStyle(i).clipPath !== "none")
+      i.outerHTML = `<svg width="46" height="14" viewBox="0 0 46 14"><path d="M0 0H46L32 14H14Z" fill="#6fa3d6"/></svg>`;
+    const cuerpo = d.body, y = e => e.getBoundingClientRect().top + marco.contentWindow.scrollY;
+    const alto = Math.ceil(d.querySelector("main").getBoundingClientRect().bottom), visto = e => e.offsetHeight || e.getBoundingClientRect().height;
+    marco.style.height = alto + "px";
+    const enteros = [...d.querySelectorAll("tr, h3, p, li, .aviso, .cabeza-trabajo, .cambio, .corte-opt > div, [data-aviso-verif]")].filter(visto).map(e => {
+      let p = y(e), q = p + e.getBoundingClientRect().height + (e.tagName === "H3" || e.querySelector("th") ? 30 : 0);  // un título, con lo que viene debajo
+      const c = e.closest(".bloque");  // el borde de la caja, con la primera y con la última fila
+      if (c && c !== e) { const s = y(c), f = s + c.getBoundingClientRect().height; if (p - s < 25) p = s; if (Math.abs(f - q) < 25) q = f; }
+      return [p, q];
+    });
+    const saltos = [...d.querySelectorAll(".corte-opt")].filter(visto).map(y);
+    const paginas = [];
+    for (let a = 0; a < alto - 2;) {
+      a = saltos.find(s => s > a && s < a + 40) ?? a;  // que no quede una página con solo el hueco de antes
+      let b = Math.min(a + ALTO, alto);
+      const s = saltos.find(s => s > a + 2 && s < b); if (s) b = s;
+      else if (b < alto) for (let otra = true; otra;) {  // no partir una fila ni un dibujo
+        otra = false;
+        for (const [p, q] of enteros) if (p < b - 0.5 && q > b + 0.5 && p > a + 80 && q - p < ALTO) { b = p; otra = true; }
+      }
+      b = Math.floor(b); paginas.push([a, b - a]); a = b;
+    }
+    const fotos = [];
+    const S = 2, DE = 4;  // de cuatro en cuatro: cada foto cuesta casi lo mismo, y más grande no cabe en la memoria de un iPhone
+    for (let i = 0; i < paginas.length; i += DE) {
+      const grupo = paginas.slice(i, i + DE), y0 = grupo[0][0], [yf, hf] = grupo[grupo.length - 1];
+      avance(i + 1, paginas.length);
+      const l = await html2canvas(cuerpo, {scale: S, backgroundColor: "#ffffff", logging: false, x: 0, y: y0, width: ANCHO, height: yf + hf - y0, windowWidth: ANCHO, windowHeight: alto});
+      for (const [a, h] of grupo) {
+        const c = document.createElement("canvas"); c.width = ANCHO * S; c.height = h * S;
+        c.getContext("2d").drawImage(l, 0, -(a - y0) * S);
+        fotos.push({datos: atob(c.toDataURL("image/jpeg", 0.88).split(",")[1]), ancho: c.width, alto: c.height, h});
+        c.width = c.height = 0;
+      }
+      l.width = l.height = 0;  // que el iPhone suelte la memoria
+    }
+    return pdfDeFotos(fotos, ANCHO);
+  } finally { marco.remove(); }
+}
+function pdfDeFotos(fotos, ANCHO) {  // un PDF con una foto JPEG por hoja A4 (595 × 842 puntos)
+  const partes = [], pos = []; let n = 0;
+  const pon = t => { partes.push(t); n += t.length; }, obj = (i, t) => { pos[i] = n; pon(`${i} 0 obj\n${t}\nendobj\n`); };
+  const margen = 34, w = 595 - 2 * margen;  // 12 mm
+  pon("%PDF-1.4\n%\xe2\xe3\xcf\xd3\n");
+  obj(1, "<< /Type /Catalog /Pages 2 0 R >>");
+  obj(2, `<< /Type /Pages /Count ${fotos.length} /Kids [${fotos.map((_, i) => `${3 + 3 * i} 0 R`).join(" ")}] >>`);
+  fotos.forEach((f, i) => {
+    const k = 3 + 3 * i, h = f.h * w / ANCHO, dib = `q ${w} 0 0 ${h.toFixed(2)} ${margen} ${(842 - margen - h).toFixed(2)} cm /F Do Q`;
+    obj(k, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /XObject << /F ${k + 2} 0 R >> >> /Contents ${k + 1} 0 R >>`);
+    obj(k + 1, `<< /Length ${dib.length} >>\nstream\n${dib}\nendstream`);
+    obj(k + 2, `<< /Type /XObject /Subtype /Image /Width ${f.ancho} /Height ${f.alto} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${f.datos.length} >>\nstream\n${f.datos}\nendstream`);
+  });
+  const xref = n;
+  pon(`xref\n0 ${pos.length}\n0000000000 65535 f \n` + pos.slice(1).map(p => String(p).padStart(10, "0") + " 00000 n \n").join("") + `trailer\n<< /Size ${pos.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  return new Blob(partes.map(t => Uint8Array.from(t, c => c.charCodeAt(0))));
 }
 // Mandar esta hoja a una persona concreta (27-12-2026, Valentín: «que las hojas de trabajo gustavo se las pueda mandar a otra
 // persona que tenga la app en su movil»). Solo Gustavo. Quien no ve todas las hojas ve solo las que le manden; lo guarda y lo
