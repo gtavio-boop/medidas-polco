@@ -19,6 +19,7 @@
 <link rel="apple-touch-icon" href="icono_polco_180.png">
 <title>POLCO</title>
 <style>
+.cq-in.cq-calc{color:#2a6fb0;font-style:italic;background:#f2f7fd}
   :root { --amarillo:#f5c400; --fondo:#f1f4f8; --borde:#d8dfe8; --texto:#1f2a37; --suave:#6b7685; --verde:#1f8a5b; --rojo:#c0392b; }
   * { box-sizing:border-box; }
   body { margin:0; font:17px/1.4 -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--texto); background:var(--fondo);
@@ -279,6 +280,7 @@ function textoMedidas(h) {
   if (t?.clase === "herrajes") { const n = (h.accesorios || []).length; return `${n} herraje${n === 1 ? "" : "s"}`; }
   let s = `${m.B || "?"} × ${m.A || "?"}` + (h.forma === "inclinado" && m.A2 ? ` / ${m.A2} (arriba inclinado)` : "");
   for (const k of medidasDe(t).slice(2)) if (m[k]) s += ` · ${k} ${m[k]}`;
+  if (h.forma === "cuadrilatero") s += ` (descuadrada: abajo ${m.LAB || "?"}, der. ${m.LDE || "?"}, arriba ${m.LAR || "?"}, izq. ${m.LIZ || "?"}; ángulos ${["GAI", "GAD", "GRD", "GRI"].map(k => m[k] ? m[k] + "°" : "?").join(", ")})`;
   if (h.forma === "descuadrado") s += ` (fuera de escuadra: ancho ${m.BA || "?"}/${m.BB || "?"}, alto ${m.AI || "?"}/${m.AD || "?"})`;
   if (t?.clase === "fijo" && (+m.TV || +m.TH)) s += ` · ${+m.TV || 0} trav. vert. y ${+m.TH || 0} horiz.`;
   return s;
@@ -1453,18 +1455,29 @@ function leerCristal(actual, k, valor, t, x) {  // devuelve el cristal nuevo: de
 // Fuera de escuadra (16-12-2026, Valentín: «quiero poder hacer fuera de tiros»): igual que en el ordenador. «descuadrado»:
 // se mide el ancho arriba y abajo y el alto a cada lado, y el ancho y el alto salen solos (la medida menor). «inclinado»
 // (solo fijos): alto a la izquierda (A) y a la derecha (A2).
-const EXTRAS_FORMA = {descuadrado: ["BA", "BB", "AI", "AD"], inclinado: ["A2"]};
+const EXTRAS_FORMA = {descuadrado: ["BA", "BB", "AI", "AD"], inclinado: ["A2"], cuadrilatero: [...CUAD_LADOS, ...CUAD_ANG, "cuad_candados", "cuad_orden", "cuad_calculados"]};
 function aLaMenor(h) {
+  if (h.forma === "cuadrilatero" && !h.anexos?.length) {  // descuadrada de verdad (27-12-2026): A y B, la ventana recta media
+    const f = formaCuad(h.medidas);
+    if (f.ok) [h.medidas.B, h.medidas.A] = cuadMedia(f.P).map(Math.round);
+    return;
+  }
   if (h.forma !== "descuadrado" || h.anexos?.length) return;
   const t = tipoDe(h.tipo), m = h.medidas, menor = (a, b) => Math.min(...[a, b].map(x => +x || 0).filter(x => x > 0)) || 0;
   m.A = Math.max(0, menor(m.AI, m.AD) - (t?.medidas.includes("A1") ? +m.A1 || 0 : 0));
   m.B = Math.max(0, menor(m.BA, m.BB) - (t?.medidas.includes("B1") ? +m.B1 || 0 : 0));
 }
+function infoCuad(m) {  // lo que sale con lo puesto, y lo que no cuadra en rojo (27-12-2026)
+  const f = formaCuad(m);
+  if (!f.ok) return `<b style="color:#c00">Faltan datos o no cierra: pon al menos 5 (por ejemplo los 4 lados y un ángulo)</b>`;
+  return `Sale: abajo ${mm(f.v.LAB)}, derecho ${mm(f.v.LDE)}, arriba ${mm(f.v.LAR)}, izquierdo ${mm(f.v.LIZ)} mm; ángulos ${CUAD_ANG.map(k => mm(Math.round(f.v[k] * 10) / 10) + "°").join(", ")}` +
+    (f.no_cuadra.length ? ` <b style="color:#c00">· No cuadra: ${f.no_cuadra.map(k => `${CUAD_NOMBRES[k].toLowerCase()} debería ser ${mm(Math.round(f.v[k] * 10) / 10)}${CUAD_LADOS.includes(k) ? " mm" : "°"}`).join("; ")}</b>` : "");
+}
 function camposMedidas(t, x, pre, forma = "") {
   const n = nombresMedidas(t), ms = medidasDe(t);
   if (forma === "inclinado") Object.assign(n, {A: "Alto a la izquierda (mm)", A2: "Alto a la derecha (mm)"}), ms.splice(2, 0, "A2");
   if (t?.fijas) [x.B, x.A] = t.fijas;  // soportes solares: módulo de medida fija
-  const fijas = forma === "descuadrado" || t?.fijas ? ["A", "B"] : [];
+  const fijas = forma === "descuadrado" || forma === "cuadrilatero" || t?.fijas ? ["A", "B"] : [];
   const campo = k => `<div><label>${esc(n[k] || k)}</label><input class="num" type="number" min="0" inputmode="numeric" data-k="${pre}m.${k}" value="${x[k] || ""}" placeholder="${k === "N" || k === "M" ? "nº" : "mm"}"${fijas.includes(k) ? ` readonly style="background:#eee" title="Sale solo: la medida menor del hueco"` : ""}></div>`;
   const conForma = !pre && CLASES_FORMA.includes(t?.clase);
   const nh = {BA: "Ancho arriba (mm)", BB: "Ancho abajo (mm)", AI: "Alto a la izquierda (mm)", AD: "Alto a la derecha (mm)"};
@@ -1473,7 +1486,14 @@ function camposMedidas(t, x, pre, forma = "") {
   return (conForma ? `<label>Hueco</label><select data-k="forma"><option value="">En escuadra (normal)</option>` +
       `<option value="descuadrado"${forma === "descuadrado" ? " selected" : ""}>Fuera de escuadra (mide distinto en cada sitio)</option>` +
       (t.clase === "fijo" ? `<option value="inclinado"${forma === "inclinado" ? " selected" : ""}>Con la parte de arriba inclinada</option>`
-                          : `<option disabled>Arriba inclinado: solo en fijos (añade un fijo arriba)</option>`) + `</select>` : "") +
+                          : `<option disabled>Arriba inclinado: solo en fijos (añade un fijo arriba)</option>`) +
+      (puedeCuad(t) ? `<option value="cuadrilatero"${forma === "cuadrilatero" ? " selected" : ""}>Descuadrada (4 lados y 4 ángulos), se fabrica torcida</option>`
+                    : `<option disabled>Descuadrada (4 lados y 4 ángulos): ${t.clase === "corredera" ? "no en correderas" : "no en este modelo"}</option>`) + `</select>` : "") +
+    // descuadrada (27-12-2026, Valentín: «quiero que los cuatro lados salgan primero y despues los cuatro angulos»): el
+    // esquema encima y debajo los 4 lados y los 4 ángulos; lo demás se ajusta solo para que cuadre (cuadEnlazar)
+    (forma === "cuadrilatero" ? `<div id="cuad-esquema">${cuadEsquemaHTML(x, k => `data-k="m.${k}"`, true)}</div>` +
+      `<div class="gris">Lados por fuera del marco, visto desde dentro; ángulos de dentro de cada esquina. El ancho y el alto salen solos (la ventana recta media).</div>` +
+      `<div id="cuad-info" class="gris">${formaCuad(x).ok ? "" : infoCuad(x)}</div>` : "") +
     (forma === "descuadrado" ? `<div class="fila">${campoH("BA")}${campoH("BB")}</div><div class="fila">${campoH("AI")}${campoH("AD")}</div>` +
       `<div class="gris">El ancho y el alto salen solos: la medida menor, para que entre.</div>` : "") +
     (ms.length ? `<div class="fila">${ms.slice(0, 2).map(campo).join("")}</div>` : "") + ms.slice(2).map(campo).join("") +
@@ -1520,7 +1540,7 @@ function pintarHueco() {
     const colores = clave === "precercos" || clave === "soportes" ? ["BRUTO", ...DATOS.colores.filter(c => c !== "BRUTO")] : DATOS.colores;
     if (!colores.includes(h.color)) colores.unshift(h.color);
     const ms = medidasDe(t);
-    if (!CLASES_FORMA.includes(t.clase) || (h.forma === "inclinado" && t.clase !== "fijo")) h.forma = "";
+    if (!CLASES_FORMA.includes(t.clase) || (h.forma === "inclinado" && t.clase !== "fijo") || (h.forma === "cuadrilatero" && !puedeCuad(t))) h.forma = "";
     let paso = 0;
     const cab = txt => `<h3 class="paso"><span class="n">${++paso}</span>${esc(txt)}</h3>`;
     let html = (tocado && cambios.length ? `<div class="aviso" id="cambios" role="status" style="position:fixed;left:12px;right:12px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:20;box-shadow:0 4px 14px rgba(0,0,0,.25)">${cambios.map(x => `<div>↻ ${esc(x)}</div>`).join("")}</div>` : "") +
@@ -1686,9 +1706,10 @@ function pintarHueco() {
     if (k === "serie") { cambiaTipo(DATOS.tipos.find(x => x.serie === v && cat[2].includes(x.clase)).codigo); return true; }
     if (k === "tipo") { cambiaTipo(v); return true; }
     if ((m = k.match(/^m\.(\w+)$/))) {
-      h.medidas[m[1]] = Math.round(+v || 0);
-      if (h.forma === "descuadrado" && ["AI", "AD", "BA", "BB", "A1", "B1"].includes(m[1])) {  // A y B salen solos
+      h.medidas[m[1]] = cuadRed(m[1], +String(v).replace(",", ".") || 0);
+      if ((h.forma === "descuadrado" && ["AI", "AD", "BA", "BB", "A1", "B1"].includes(m[1])) || (h.forma === "cuadrilatero" && EXTRAS_FORMA.cuadrilatero.includes(m[1]))) {  // A y B salen solos
         aLaMenor(h); for (const q of ["A", "B"]) { const i = document.querySelector(`[data-k="m.${q}"]`); if (i) i.value = h.medidas[q] || ""; }
+        const ci = document.querySelector("#cuad-info"); if (ci) ci.innerHTML = formaCuad(h.medidas).ok ? "" : infoCuad(h.medidas);
       }
       return false;
     }
@@ -1700,6 +1721,10 @@ function pintarHueco() {
         aLaMenor(h);
       }
       if (v === "inclinado" && !m0.A2) m0.A2 = m0.A;
+      if (v === "cuadrilatero" && !EXTRAS_FORMA.cuadrilatero.some(q => +m0[q] > 0))  // de partida, la recta que había
+        Object.assign(m0, {LAB: +m0.B || 0, LAR: +m0.B || 0, LIZ: +m0.A || 0, LDE: +m0.A || 0, GAI: 90, GAD: 90, GRD: 90, GRI: 90,
+                           cuad_candados: [], cuad_orden: [], cuad_calculados: []});
+      aLaMenor(h);
       return true;
     }
     if (k === "cantidad") { h.cantidad = Math.max(1, Math.round(+v || 1)); return false; }
@@ -1760,6 +1785,7 @@ function pintarHueco() {
       if (cat[0] === "herrajes") h.medidas = {};
       dibujar();
     });
+    if (h.forma === "cuadrilatero") cuadEnlazar($("#cuad-esquema"), h.medidas);  // antes que lo de abajo: primero cuadra, luego se apunta
     document.querySelectorAll("[data-k]").forEach(el => {
       el.oninput = () => { if (el.tagName !== "SELECT" && el.type !== "checkbox") { poner(el.dataset.k, el); pintarDibujo(); } };
       // con tapajuntas, al acabar de escribir una medida se rehace la lista de números (cambian los tramos)

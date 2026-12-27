@@ -42,14 +42,16 @@ function tablaCristales(v) {
   if (!v.cristales?.length) return "";
   return `<table style="margin-top:8px"><tr><th>Cristal</th><th class=n>Ancho mm</th><th class=n>Alto mm</th><th class=n>Uds</th><th class=gris>Dónde</th></tr>` +
     v.cristales.map((p, i) => `<tr data-k="cristal:${i}"><td>${esc(nombreCristal(v, p))}</td><td class=n><b style="font-size:15px">${siNoCabe(p, mm(p.ancho))}</b></td>` +
-      `<td class=n><b style="font-size:15px">${siNoCabe(p, altoCristal(p))}</b>${p.alto2 ? `<br><span class=gris>izq. / der.</span>` : ""}</td><td class=n><b>${p.uds * v.cantidad}</b>${porCada(v, p) ? `<br><span class=gris>${porCada(v, p)}</span>` : ""}</td>` +
-      `<td class=gris>${[esc(p.donde && p.donde !== "hojas" ? p.donde : ""), estadoCristal(p)].filter(Boolean).join("<br>")}</td></tr>` +
+      `<td class=n><b style="font-size:15px">${siNoCabe(p, altoCristal(p))}</b>${p.alto2 ? `<br><span class=gris>izq. / der.</span>` : p.lados ? `<br><span class=gris>lo que lo envuelve</span>` : ""}</td><td class=n><b>${p.uds * v.cantidad}</b>${porCada(v, p) ? `<br><span class=gris>${porCada(v, p)}</span>` : ""}</td>` +
+      `<td class=gris>${[esc(p.donde && p.donde !== "hojas" ? p.donde : ""), esc(p.sitio || ""), lados4(p), estadoCristal(p)].filter(Boolean).join("<br>")}</td></tr>` +
       (p.explica ? `<tr><td colspan=5>${explica(p.explica)}</td></tr>` : "")).join("") +
     `<tr><td colspan=5 class=gris>Medidas del cristal ya con la holgura${holguraCristal(v)} · ${m2t(v.m2)} m² por unidad</td></tr></table>`;
 }
 // De dónde sale cada medida, debajo de la pieza (Valentín, 10-12-2026: «desarróllame más las fórmulas, A-38
 // de dónde sale el 38»; «pues así con todo»): en el editor y en la hoja de trabajo
 const explica = t => t ? `<div class=explica>↳ ${esc(t)}</div>` : "";
+// Cristal descuadrado (27-12-2026): sus 4 lados y sus 4 ángulos, para pedirlo
+const lados4 = p => p.lados ? `<b style="color:#1f4e79">descuadrado: abajo ${mm(p.lados[0])}, der. ${mm(p.lados[1])}, arriba ${mm(p.lados[2])}, izq. ${mm(p.lados[3])}; ángulos ${p.angulos.map(a => mm(a) + "°").join(", ")}</b>` : "";
 function tablaCortes(r) {
   if (!r.cortes.length && esSuelto(r.tipo)) return "";  // cristal y herrajes sueltos: sin perfiles
   return "<table><tr><th>Perfil</th><th>Pieza</th><th class=n>Medida mm</th><th class=n>Uds</th><th>Corte</th><th class=gris>Fórmula</th></tr>" +
@@ -73,7 +75,7 @@ const cristalTrabajo = v => [v.cristal.descripcion || "sin cristal", ...(v.anexo
 // Trabajos cuyo modelo no está en el programa: en el papel del cliente y en la hoja salen en una lista aparte, nunca se pierden
 const cajaDesconocidos = taller => (resultado.desconocidos || []).map(x => `<div class=bloque style="border:2px solid #c00"><b>${taller ? "V" : ""}${x.n}. ${taller ? `Modelo desconocido: ${esc(x.tipo)}` : "Trabajo por definir"}</b>${x.ubicacion ? " — " + esc(x.ubicacion) : ""}` +
   (taller ? `<div class="aviso error">⚠️ ${esc(x.texto)}</div>` : `<br>Pendiente de confirmar el modelo. No está incluido en el total.`) + `</div>`).join("");
-const avisosFuertes = v => (v.avisos || []).filter(a => /^(Pieza \d+[^:]*: )?(Techo (sin cristal|con «)|Techo: cada cristal|Hueco muy descuadrado|Barandilla de cristal por encima)/.test(a));
+const avisosFuertes = v => (v.avisos || []).filter(a => /^(Pieza \d+[^:]*: )?(Techo (sin cristal|con «)|Techo: cada cristal|Hueco muy descuadrado|Falta por confirmar: las medidas de la forma descuadrada|Esquina muy torcida|Barandilla de cristal por encima)/.test(a));
 function medidasTexto(v) {
   const tr = v.tipo?.clase === "fijo" && !v.anexos?.length ? travFijo(v.medidas) : null;
   const txt = medidasTexto0(v);
@@ -87,6 +89,7 @@ function medidasTexto0(v) {
   if (v.tipo?.clase === "techo") return `frente ${mm(m.B)} × salida ${mm(m.A)}`;
   if (v.tipo?.clase === "fachada") { const [nc, nf] = cuadrosFachada(m); return `${mm(m.B)} × ${mm(m.A)} <span class=gris>· ${nc} × ${nf} cristales</span>`; }
   if (esInclinado(v.tipo, m)) return `${mm(m.B)} × ${mm(m.A)} / ${mm(m.A2)} <span class=gris>(alto a la izquierda / a la derecha, arriba inclinado)</span>`;
+  if (esCuad(v.tipo, m)) return `descuadrada: abajo ${mm(m.LAB)}, derecho ${mm(m.LDE)}, arriba ${mm(m.LAR)}, izquierdo ${mm(m.LIZ)} <span class=gris>(ángulos ${CUAD_ANG.map(k => mm(m[k]) + "°").join(", ")}: abajo izq., abajo der., arriba der., arriba izq.)</span>`;
   const h = v.hueco;  // hueco fuera de escuadra (16-12-2026)
   return `${mm(m.B + m.B1)} × ${mm(m.A + m.A1)}` + (m.A1 ? ` <span class=gris>(fijo ${mm(m.A1)})</span>` : "") +
     (h ? ` <span class=gris>(hueco fuera de escuadra: ancho ${mm(h.ancho_arriba)} arriba y ${mm(h.ancho_abajo)} abajo, alto ${mm(h.alto_izq)} a la izquierda y ${mm(h.alto_der)} a la derecha; hecho a la menor)</span>` : "");
@@ -165,7 +168,7 @@ function hojaHTML() {
       (sinCristal(v) ? "" :
       `Cristal${v.anexos?.some(a => a.cristal_propio) ? " de la pieza 1" : ""}: <b>${esc(v.cristal.descripcion || "sin cristal")}</b>${esc(textoReticula(v))}<br>` +
       (v.cristales.length ? "Medidas del cristal (ancho × alto, con holgura): " + v.cristales.map(p =>
-        `<b>${p.uds * v.cantidad} uds de ${siNoCabe(p, `${mm(p.ancho)} × ${altoCristal(p)}`)}</b>${p.estado === "no cabe" ? ` <b style="color:#c00">NO PEDIR</b>` : p.estado ? " (por confirmar)" : ""}${p.alto2 ? " (inclinado)" : ""}${p.donde && p.donde !== "hojas" ? " (" + esc(p.donde) + ")" : ""}`).join(" + ") +
+        `<b>${p.uds * v.cantidad} uds de ${siNoCabe(p, `${mm(p.ancho)} × ${altoCristal(p)}`)}</b>${p.estado === "no cabe" ? ` <b style="color:#c00">NO PEDIR</b>` : p.estado ? " (por confirmar)" : ""}${p.alto2 ? " (inclinado)" : ""}${p.lados ? " (descuadrado: " + lados4(p).replace(/<[^>]+>/g, "").replace(/^descuadrado: /, "") + ")" : ""}${p.donde && p.donde !== "hojas" ? " (" + esc(p.donde) + ")" : ""}`).join(" + ") +
         ` <span class=gris>(con la holgura${holguraCristal(v)}) · ${m2t(v.m2)} m² por unidad</span>` : `${m2t(v.m2)} m²`) +
       v.notas_cristal.map(n => `<div class=aviso>${esc(n)}</div>`).join("")) +
       avisosFuertes(v).map(a => `<div class="aviso error">⚠️ ${esc(a)}</div>`).join("") +

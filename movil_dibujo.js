@@ -638,6 +638,339 @@ function huecoTorcido(m, B, A) {
   const p = [[-ba / 2 - g, -ai - g], [B + ba / 2 + g, -ad - g], [B + bb / 2 + g, A + g], [-bb / 2 - g, A + g]];
   return {p, f, AI, AD, BA, BB, x1: Math.min(p[0][0], p[3][0]), x2: Math.max(p[1][0], p[2][0]), y1: Math.min(p[0][1], p[1][1]), y2: A + g};
 }
+// Descuadrada de verdad: 4 lados y 4 ángulos (27-12-2026, Valentín: «quiero poder hacer una ventana descuadrada, donde
+// yo pueda meter los 4 angulos y las medidas de los 4 lados» → «Torcida también la que abre»). forma "cuadrilatero":
+// LAB, LDE, LAR, LIZ (lados por fuera: abajo, derecho, arriba, izquierdo) y GAI, GAD, GRD, GRI (ángulos de dentro: abajo
+// izq., abajo der., arriba der., arriba izq.). La misma cuenta que programa/cuadrilatero.py (resolver): con 5 datos se hace
+// la figura y los demás se comprueban. Aquí solo para dibujar y rellenar lo que falta; el cálculo lo hace el programa.
+const CUAD_LADOS = ["LAB", "LDE", "LAR", "LIZ"], CUAD_ANG = ["GAI", "GAD", "GRD", "GRI"];
+const CUAD_PRIOR = ["LAB", "LIZ", "LDE", "LAR", "GAI", "GAD", "GRI", "GRD"];  // primero los lados, como cuadrilatero.PRIORIDAD
+const CUAD_NOMBRES = {LAB: "Lado de abajo", LDE: "Lado derecho", LAR: "Lado de arriba", LIZ: "Lado izquierdo",
+  GAI: "Ángulo abajo izquierda", GAD: "Ángulo abajo derecha", GRD: "Ángulo arriba derecha", GRI: "Ángulo arriba izquierda"};
+const CLASES_CUAD = ["ventana", "puerta", "fijo", "vaivén"];
+const puedeCuad = t => !!t && CLASES_CUAD.includes(t.clase) && !(t.medidas || []).some(x => x === "A1" || x === "B1");
+const esCuad = (t, m) => puedeCuad(t) && m?.forma === "cuadrilatero";
+function cuadAngulos(P) {
+  return P.map((p, k) => {
+    const b = P[(k + 1) % 4], c = P[(k + 3) % 4], u = [b[0] - p[0], b[1] - p[1]], w = [c[0] - p[0], c[1] - p[1]];
+    return ((Math.atan2(u[0] * w[1] - u[1] * w[0], u[0] * w[0] + u[1] * w[1]) * 180 / Math.PI) % 360 + 360) % 360;
+  });
+}
+function cuadValores(P) {
+  const L = P.map((p, i) => Math.hypot(P[(i + 1) % 4][0] - p[0], P[(i + 1) % 4][1] - p[1])), a = cuadAngulos(P), v = {};
+  CUAD_LADOS.forEach((k, i) => v[k] = L[i]); CUAD_ANG.forEach((k, i) => v[k] = a[i]);
+  return v;
+}
+const cuadPuntos = p => [[0, 0], [p[0], 0], [p[1], p[2]], [p[3], p[4]]];
+function cuadSolve(M, b) {
+  const n = b.length, A = M.map((r, i) => [...r, b[i]]), esc = Math.max(1e-12, ...A.flatMap(r => r.slice(0, n).map(Math.abs)));
+  for (let c = 0; c < n; c++) {
+    let piv = c;
+    for (let r = c; r < n; r++) if (Math.abs(A[r][c]) > Math.abs(A[piv][c])) piv = r;
+    if (Math.abs(A[piv][c]) < 1e-7 * esc) return null;
+    [A[c], A[piv]] = [A[piv], A[c]];
+    for (let r = 0; r < n; r++) if (r !== c) { const f = A[r][c] / A[c][c]; for (let k = c; k <= n; k++) A[r][k] -= f * A[c][k]; }
+  }
+  return A.map((r, i) => r[n] / r[i]);
+}
+function cuadProbar(claves, d, p0) {
+  const res = p => { const v = cuadValores(cuadPuntos(p)); return claves.map(k => (v[k] - d[k]) * (CUAD_LADOS.includes(k) ? 1 : 17.45)); };
+  let p = [...p0], r = res(p);
+  for (let it = 0; it < 80 && Math.max(...r.map(Math.abs)) >= 1e-6; it++) {
+    const J = claves.map(() => []);
+    for (let i = 0; i < 5; i++) {
+      const h = 1e-4 * Math.max(1, Math.abs(p[i])), q = [...p]; q[i] += h;
+      const ri = res(q); ri.forEach((x, j) => J[j][i] = (x - r[j]) / h);
+    }
+    const dd = cuadSolve(J, r.map(x => -x));
+    if (!dd) return null;
+    let paso = 1, n0 = r.reduce((s, x) => s + x * x, 0), ok = false;
+    while (paso > 1e-4) {
+      const q = p.map((x, i) => x + paso * dd[i]), rq = res(q);
+      if (rq.reduce((s, x) => s + x * x, 0) < n0) { p = q; r = rq; ok = true; break; }
+      paso /= 2;
+    }
+    if (!ok) return null;
+  }
+  return Math.max(...r.map(Math.abs)) > 1e-3 ? null : p;
+}
+const CUAD_MEMO = new Map();
+function formaCuad(m) {
+  const d = {}; [...CUAD_LADOS, ...CUAD_ANG].forEach(k => d[k] = Math.max(0, +m?.[k] || 0));
+  const clave = JSON.stringify(d);
+  if (CUAD_MEMO.has(clave)) return CUAD_MEMO.get(clave);
+  const puestos = CUAD_PRIOR.filter(k => d[k] > 0), r = {ok: false, puestos, no_cuadra: []};
+  if (puestos.length >= 5 && !CUAD_ANG.some(k => d[k] >= 180)) {
+    const W = d.LAB || d.LAR || 1000, H = d.LIZ && d.LDE ? (d.LIZ + d.LDE) / 2 : (d.LIZ || d.LDE || 1000), rad = x => x * Math.PI / 180;
+    const a0 = rad(d.GAI || (d.GRI ? 180 - d.GRI : 90)), a1 = rad(d.GAD || (d.GRD ? 180 - d.GRD : 90)), hl = d.LIZ || H, hr = d.LDE || H;
+    const p0 = [W, W - hr * Math.cos(a1), hr * Math.sin(a1), hl * Math.cos(a0), hl * Math.sin(a0)];
+    const comb = (l, n) => n === 0 ? [[]] : l.flatMap((x, i) => comb(l.slice(i + 1), n - 1).map(c => [x, ...c]));
+    for (const cl of comb(puestos, 5)) {
+      if (!cl.some(k => CUAD_LADOS.includes(k))) continue;
+      const p = cuadProbar(cl, d, p0);
+      if (!p) continue;
+      const P = cuadPuntos(p), v = cuadValores(P);
+      if (CUAD_ANG.some(k => !(v[k] > 0.5 && v[k] < 179.5)) || CUAD_LADOS.some(k => v[k] <= 1)) continue;
+      Object.assign(r, {ok: true, P, v, usados: cl});
+      r.no_cuadra = puestos.filter(k => !cl.includes(k) && Math.abs(v[k] - d[k]) > (CUAD_LADOS.includes(k) ? 1 : 0.2));
+      break;
+    }
+  }
+  CUAD_MEMO.set(clave, r);
+  return r;
+}
+// Ancho y alto de la ventana recta media (como cuadrilatero.medida_media)
+function cuadMedia(P) {
+  const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  return [Math.round(dist(mid(P[3], P[0]), mid(P[1], P[2])) * 10) / 10, Math.round(dist(mid(P[0], P[1]), mid(P[2], P[3])) * 10) / 10];
+}
+// Que cuadre solo (27-12-2026, Valentín: «quiero que sea mas facil colocar las medidas y los angulos, y que cuando se
+// modifique una cosa se modifique la otra para que cuadre»). Una figura de 4 lados queda fijada con 5 datos. Mandan, por
+// este orden: lo último que se ha escrito (nunca se cambia), los que llevan candado (m.cuad_candados: medida tomada en
+// obra) y los escritos más recientemente (m.cuad_orden, el último primero), hasta tener 5 que la definan; el resto lo
+// calcula el programa (lo más parecido a como estaba). Si lo que manda no puede cerrar, lo dice y propone lo más cercano.
+// los lados a la décima de mm y los ángulos a la centésima de grado: con décimas de grado, en 1 m se desviaría ~1 mm
+const cuadRed = (k, x) => CUAD_LADOS.includes(k) ? Math.round(x * 10) / 10 : Math.round(x * 100) / 100;
+const CUAD_TODAS = [...CUAD_LADOS, ...CUAD_ANG], CUAD_PESO = k => CUAD_LADOS.includes(k) ? 1 : 17.45;
+function cuadFilas(p, claves) {  // derivadas de cada dato respecto a los 5 números de la figura
+  const v0 = cuadValores(cuadPuntos(p));
+  return claves.map(k => p.map((x, i) => { const q = [...p], h = 1e-3 * Math.max(1, Math.abs(x)); q[i] += h;
+    return (cuadValores(cuadPuntos(q))[k] - v0[k]) * CUAD_PESO(k) / h; }));
+}
+function cuadMinimos(p0, duros, blandos) {  // duros/blandos: {clave: valor}; los duros pesan mucho más
+  // de lo que no manda, se tocan antes los ángulos que los lados (los lados se miden con metro; los ángulos, peor)
+  const claves = [...Object.keys(duros), ...Object.keys(blandos)], peso = k => (k in duros ? 1000 : CUAD_LADOS.includes(k) ? 100 : 1) * CUAD_PESO(k);
+  const objetivo = k => k in duros ? duros[k] : blandos[k];
+  const res = p => { const v = cuadValores(cuadPuntos(p)); return claves.map(k => (v[k] - objetivo(k)) * peso(k)); };
+  const coste = r => r.reduce((s, x) => s + x * x, 0);
+  let p = [...p0], r = res(p), lam = 1e-3;
+  for (let it = 0; it < 120; it++) {
+    const J = cuadFilas(p, claves).map((f, j) => f.map(x => x * peso(claves[j]) / CUAD_PESO(claves[j])));
+    const A = [0, 1, 2, 3, 4].map(a => [0, 1, 2, 3, 4].map(b => J.reduce((s, f) => s + f[a] * f[b], 0)));
+    const g = [0, 1, 2, 3, 4].map(a => -J.reduce((s, f, j) => s + f[a] * r[j], 0));
+    let mejor = false;
+    for (let t = 0; t < 12 && !mejor; t++) {
+      const d = cuadSolve(A.map((f, a) => f.map((x, b) => x + (a === b ? lam * (A[a][a] || 1) : 0))), g);
+      if (d) { const q = p.map((x, i) => x + d[i]), rq = res(q);
+        if (rq.every(Number.isFinite) && coste(rq) < coste(r)) { const paso = Math.max(...d.map(Math.abs)); p = q; r = rq; lam = Math.max(1e-9, lam / 3); mejor = true; if (paso < 1e-7) it = 999; } }
+      if (!mejor) lam *= 10;
+    }
+    if (!mejor) break;
+  }
+  return p;
+}
+function cuadAjustar(m, ultimo, base = m) {
+  const val = k => Math.max(0, +m[k] || 0), candados = (m.cuad_candados || []).filter(k => val(k) > 0);
+  const orden = [ultimo, ...(m.cuad_orden || [])].filter(Boolean);
+  const prio = [...new Set([ultimo, ...orden.filter(k => candados.includes(k)), ...candados, ...orden])].filter(k => k && val(k) > 0);
+  // de partida, la figura de antes (o un rectángulo)
+  const fb = formaCuad(base), W = +base.LAB || +base.LAR || 1000, H = +base.LIZ || +base.LDE || 1000;
+  const p0 = fb.ok ? [fb.P[1][0], fb.P[2][0], fb.P[2][1], fb.P[3][0], fb.P[3][1]] : [W, W, H, 0, H];
+  // los que mandan: por orden, mientras aporten algo nuevo (hasta 5)
+  const filas = cuadFilas(p0, prio), duros = [], sobran = [], base5 = [];
+  prio.forEach((k, j) => {
+    let f = [...filas[j]];
+    for (const b of base5) { const pr = f.reduce((s, x, i) => s + x * b[i], 0); f = f.map((x, i) => x - pr * b[i]); }
+    const n = Math.hypot(...f), n0 = Math.hypot(...filas[j]) || 1;
+    if (base5.length < 5 && n > 1e-4 * n0) { base5.push(f.map(x => x / n)); duros.push(k); } else sobran.push(k);
+  });
+  const blando = {};
+  for (const k of CUAD_TODAS) if (!duros.includes(k)) blando[k] = Math.max(0, +base[k] || 0) || (CUAD_LADOS.includes(k) ? (CUAD_LADOS.includes(k) && k === "LAR" ? W : k === "LDE" ? H : 0) || 1000 : 90);
+  const D = Object.fromEntries(duros.map(k => [k, val(k)]));
+  const p = cuadMinimos(p0, D, blando), P = cuadPuntos(p), v = cuadValores(P);
+  const tol = k => CUAD_LADOS.includes(k) ? 0.5 : 0.1;
+  const malos = [...duros, ...sobran.filter(k => candados.includes(k))].filter(k => Math.abs(v[k] - val(k)) > tol(k));
+  const torcida = CUAD_ANG.some(k => !(v[k] > 0.5 && v[k] < 179.5)) || CUAD_LADOS.some(k => !(v[k] > 1));
+  const r = {v, P, mandan: duros, calculados: CUAD_TODAS.filter(k => !duros.includes(k) && !(candados.includes(k) && !malos.includes(k))), conflicto: "", propuesta: null};
+  if (malos.length || torcida) {
+    const angs = CUAD_ANG.filter(k => duros.includes(k) || candados.includes(k));
+    const suma = CUAD_ANG.reduce((s, k) => s + val(k), 0);
+    r.conflicto = angs.length === 4 && Math.abs(suma - 360) > 0.1 ? `Los 4 ángulos suman ${mm(Math.round(suma * 10) / 10)}° y tienen que sumar 360°.`
+      : torcida ? "Con esas medidas la figura no puede cerrar (saldría un lado de 0 o una esquina de 180° o más)."
+      : "Con lo que has puesto y lo fijado con candado (" + [...new Set([...duros, ...candados])].map(k => `${CUAD_CORTO[k].replace("∠ ", "ángulo ").toLowerCase()} ${mm(val(k))}${CUAD_LADOS.includes(k) ? "" : "°"}`).join(", ") +
+        ") la figura no puede cerrar: hay medidas de más que no casan entre sí.";
+    // lo más cercano: se quedan los lados que mandan o tienen candado (se miden con metro) y lo último escrito si es un lado;
+    // los ángulos, lo más parecido a lo puesto
+    const fijos = Object.fromEntries([...new Set([...duros, ...candados, ultimo])].filter(k => k && CUAD_LADOS.includes(k) && val(k) > 0).map(k => [k, val(k)]));
+    const q = cuadMinimos(p0, fijos, Object.fromEntries(CUAD_TODAS.filter(k => !(k in fijos)).map(k => [k, val(k) || blando[k]])));
+    const vq = cuadValores(cuadPuntos(q));
+    if (CUAD_ANG.every(k => vq[k] > 0.5 && vq[k] < 179.5) && CUAD_LADOS.every(k => vq[k] > 1)) r.propuesta = vq;
+  }
+  return r;
+}
+// Recuadro para escribir los lados y los ángulos (27-12-2026, Valentín, con su boceto «CREAR VENTANA»): partido en dos.
+// Arriba «LADOS» en el centro y los 4 lados en cruz (arriba encima, izquierda y derecha a los lados, abajo debajo); abajo
+// «ÁNGULOS» en el centro y los 4 ángulos en las esquinas. Al lado (en el móvil, encima) un dibujo pequeño que se tuerce al
+// escribir, con la marca de cada casilla (lados 1 a 4, esquinas A a D). Las casillas van en la página en el orden del
+// tabulador (primero los 4 lados: abajo, derecha, arriba, izquierda; luego los 4 ángulos) y la rejilla las pone en su
+// sitio. «atr(k)» da el atributo de la casilla (data-medida en el ordenador, data-k en el móvil).
+const CUAD_TAB = ["LAB", "LDE", "LAR", "LIZ", "GAI", "GAD", "GRD", "GRI"];
+const CUAD_MARCA = {LAB: "1", LDE: "2", LAR: "3", LIZ: "4", GAI: "A", GAD: "B", GRD: "C", GRI: "D"};
+const CUAD_CORTO = {LAB: "Abajo", LDE: "Derecha", LAR: "Arriba", LIZ: "Izquierda", GAI: "Abajo izq.", GAD: "Abajo der.", GRD: "Arriba der.", GRI: "Arriba izq."};
+const CUAD_SITIO = {LAR: "1/2", LIZ: "2/1", LDE: "2/3", LAB: "3/2", GRI: "1/1", GRD: "1/3", GAI: "3/1", GAD: "3/3"};
+function cuadEsquemaHTML(m, atr, estrecho = false) {
+  const cand = m.cuad_candados || [], calc = new Set(m.cuad_calculados || []);
+  const casilla = k => `<div class="cq-celda" style="grid-area:${CUAD_SITIO[k]};display:flex;flex-direction:column;align-items:center;gap:1px">` +
+    `<span style="font-size:11px;color:#555"><b style="color:#8a4b08">${CUAD_MARCA[k]}</b> ${CUAD_CORTO[k]}${CUAD_LADOS.includes(k) ? " (mm)" : " (°)"}</span>` +
+    `<span style="display:flex;align-items:center;gap:2px"><input class="num cq-in${calc.has(k) ? " cq-calc" : ""}" type="number" min="0" ${CUAD_ANG.includes(k) ? `max="179" step="0.01" inputmode="decimal"` : `step="0.1" inputmode="decimal"`} ${atr(k)} data-cq="${k}" value="${+m[k] ? cuadRed(k, +m[k]) : ""}" style="width:${estrecho ? 84 : 78}px;text-align:center;${estrecho ? "font-size:17px;padding:6px 4px" : ""}"${calc.has(k) ? ` title="Calculado por el programa"` : ""}>` +
+    `<button type="button" class="cq-candado" data-candado="${k}" tabindex="-1" title="${cand.includes(k) ? "Medida tomada en obra: no se toca. Pulsa para quitar el candado" : "Pulsa para fijarla (medida tomada en obra: el programa no la tocará)"}" style="border:0;background:none;cursor:pointer;font-size:15px;padding:0">${cand.includes(k) ? "🔒" : "🔓"}</button></span>` +
+    `<span class="cq-nota" data-cq-nota="${k}" style="font-size:10px;color:#2a6fb0;font-style:italic;min-height:12px">${calc.has(k) ? "calculado" : cand.includes(k) ? "fijado" : ""}</span></div>`;
+  const mitad = (palabra, ks, borde) => `<div style="display:grid;grid-template-columns:1fr auto 1fr;grid-template-rows:auto auto auto;gap:2px 6px;align-items:center;justify-items:center;padding:8px 6px${borde ? ";border-bottom:2px solid #1f4e79" : ""}">` +
+    ks.map(casilla).join("") + `<div style="grid-area:2/2;font:700 ${estrecho ? 13 : 15}px sans-serif;letter-spacing:1px;color:#1f4e79">${palabra}</div></div>`;
+  const recuadro = `<div style="border:2px solid #1f4e79;border-radius:8px;background:#fbfdff;${estrecho ? "" : "min-width:330px;"}flex:${estrecho ? "none" : "1 1 330px"};max-width:${estrecho ? "100%" : "440px"}">` +
+    mitad("LADOS", CUAD_LADOS, true) + mitad("ÁNGULOS", CUAD_ANG, false) + `</div>`;
+  const dib = `<div class="cq-dib" style="width:${estrecho ? "100%" : "190px"};height:${estrecho ? 140 : 180}px;flex:none"></div>`;
+  return `<div style="font:700 13px sans-serif;color:#1f4e79;margin-top:6px">CREAR VENTANA</div>` +
+    `<div class="cq" style="display:flex;${estrecho ? "flex-direction:column;" : "flex-wrap:wrap;"}gap:10px;align-items:${estrecho ? "stretch" : "center"};margin:4px 0 6px">` +
+    (estrecho ? dib : "") + recuadro + (estrecho ? "" : dib) + `</div>` +
+    `<div class="cq-msg" style="font-size:12px;margin:2px 0 6px"></div>`;
+}
+function cuadEsquemaSVG(m, w, h) {  // la figura que se tuerce al escribir, con la marca de cada casilla (1-4 lados, A-D esquinas)
+  const f = formaCuad(m), base = f.ok ? f : formaCuad({LAB: 1000, LDE: 1000, LAR: 1000, LIZ: 1000, GAI: 90, GAD: 90, GRD: 90, GRI: 90});
+  const P = base.P, xs = P.map(p => p[0]), ys = P.map(p => p[1]), x1 = Math.min(...xs), y2 = Math.max(...ys), mg = 24;
+  const k = Math.min((w - 2 * mg) / (Math.max(...xs) - x1), (h - 2 * mg) / (y2 - Math.min(...ys)));
+  const ox = (w - (Math.max(...xs) - x1) * k) / 2, oy = (h - (y2 - Math.min(...ys)) * k) / 2;
+  const T = p => [ox + (p[0] - x1) * k, oy + (y2 - p[1]) * k], Q = P.map(T), c = [Q.reduce((s, q) => s + q[0], 0) / 4, Q.reduce((s, q) => s + q[1], 0) / 4];
+  let s = `<svg width="${w}" height="${h}" style="font:bold 12px sans-serif"><polygon points="${Q.map(q => q.map(x => x.toFixed(1)).join(",")).join(" ")}" fill="${f.ok ? "#eef5fb" : "#f3f3f3"}" stroke="${f.ok ? "#1f4e79" : "#bbb"}" stroke-width="2"${f.ok ? "" : ` stroke-dasharray="5 3"`}/>`;
+  Q.forEach((q, i) => {  // lados: el número por fuera, en el centro del lado; esquinas: la letra por dentro
+    const r = Q[(i + 1) % 4], mx = (q[0] + r[0]) / 2, my = (q[1] + r[1]) / 2, dx = mx - c[0], dy = my - c[1], l = Math.hypot(dx, dy) || 1;
+    s += `<text x="${(mx + dx / l * 12).toFixed(1)}" y="${(my + dy / l * 12 + 4).toFixed(1)}" text-anchor="middle" fill="#8a4b08">${CUAD_MARCA[CUAD_LADOS[i]]}</text>`;
+    const ex = c[0] - q[0], ey = c[1] - q[1], le = Math.hypot(ex, ey) || 1;
+    s += `<text x="${(q[0] + ex / le * 14).toFixed(1)}" y="${(q[1] + ey / le * 14 + 4).toFixed(1)}" text-anchor="middle" fill="#1f4e79">${CUAD_MARCA[CUAD_ANG[i]]}</text>`;
+  });
+  return s + "</svg>";
+}
+// Engancha el esquema: al escribir, recalcula lo demás al momento; el candado fija o suelta. «avisar()» se llama con el
+// trabajo ya cuadrado (para que la página pinte A, B y el dibujo grande).
+function cuadEnlazar(cont, m, avisar = () => {}) {
+  if (!cont) return;
+  const ins = [...cont.querySelectorAll("[data-cq]")], msg = cont.querySelector(".cq-msg"), dib = cont.querySelector(".cq-dib");
+  let base = {...m}, editando = null, propuesta = null;
+  const pintar = (r, menos) => {
+    for (const i of ins) {
+      const k = i.dataset.cq, calc = !(m.cuad_candados || []).includes(k) && (r && !r.conflicto ? r.calculados : (m.cuad_calculados || [])).includes(k);
+      if (i !== menos) i.value = +m[k] ? cuadRed(k, +m[k]) : "";
+      i.classList.toggle("cq-calc", calc); i.title = calc ? "Calculado por el programa" : "";
+      const n = cont.querySelector(`[data-cq-nota="${k}"]`); if (n) n.textContent = calc ? "calculado" : (m.cuad_candados || []).includes(k) ? "fijado" : "";
+    }
+    if (dib) dib.innerHTML = cuadEsquemaSVG(m, dib.clientWidth || 200, dib.clientHeight || 150);
+    if (msg) msg.innerHTML = r?.conflicto ? `<b style="color:#c00">⚠ No puede ser: ${esc(r.conflicto)}</b>` +
+      (r.propuesta ? ` <span>Lo más cercano: abajo ${mm(Math.round(r.propuesta.LAB))}, derecha ${mm(Math.round(r.propuesta.LDE))}, arriba ${mm(Math.round(r.propuesta.LAR))}, izquierda ${mm(Math.round(r.propuesta.LIZ))}; ángulos ${CUAD_ANG.map(q => mm(Math.round(r.propuesta[q] * 10) / 10) + "°").join(", ")}.</span> <button type="button" class="cq-usar">Usar lo más cercano</button>` : "")
+      : `<span class=gris>Escribe lo que has medido: el programa calcula lo demás (en azul, «calculado») para que cuadre. 🔒 = medida tomada en obra, no se toca.</span>`;
+    const b = msg?.querySelector(".cq-usar");
+    if (b) b.onclick = () => { for (const q of CUAD_TODAS) m[q] = cuadRed(q, propuesta[q]);
+      m.cuad_candados = (m.cuad_candados || []).filter(q => Math.abs(propuesta[q] - (+m[q] || 0)) < 0.5);
+      m.cuad_calculados = []; base = {...m}; pintar(null); avisar(m); };
+  };
+  const ajustar = (k, i) => {
+    const antes = {...m};
+    m[k] = cuadRed(k, +String(i.value).replace(",", ".") || 0);
+    const r = cuadAjustar(m, k, base);
+    propuesta = r.propuesta;
+    if (!r.conflicto) { for (const q of CUAD_TODAS) if (q !== k) m[q] = cuadRed(q, r.v[q]); m.cuad_calculados = r.calculados.filter(q => q !== k); }
+    else for (const q of CUAD_TODAS) if (q !== k) m[q] = antes[q];
+    pintar(r, i); avisar(m, r);
+  };
+  for (const i of ins) {
+    const k = i.dataset.cq;
+    i.addEventListener("focus", () => { base = {...m}; editando = k; });
+    i.addEventListener("input", () => ajustar(k, i));
+    i.addEventListener("change", () => { m.cuad_orden = [k, ...(m.cuad_orden || []).filter(q => q !== k)].slice(0, 8); base = {...m}; });
+  }
+  for (const b of cont.querySelectorAll("[data-candado]")) b.onclick = () => {
+    const k = b.dataset.candado, c = new Set(m.cuad_candados || []);
+    c.has(k) ? c.delete(k) : c.add(k); m.cuad_candados = [...c];
+    b.textContent = c.has(k) ? "🔒" : "🔓";
+    if (c.has(k)) { m.cuad_calculados = (m.cuad_calculados || []).filter(q => q !== k); m.cuad_orden = [k, ...(m.cuad_orden || []).filter(q => q !== k)]; }
+    const r = cuadAjustar(m, null, m); pintar(r); avisar(m, r);
+  };
+  pintar(null);
+}
+// Polígono corrido hacia dentro d (mm) en cada lado
+function cuadDentro(Q, d) {
+  const L = Q.map((p, i) => { const q = Q[(i + 1) % 4], l = Math.hypot(q[0] - p[0], q[1] - p[1]), u = [(q[0] - p[0]) / l, (q[1] - p[1]) / l];
+    const n = [-u[1], u[0]], e = Array.isArray(d) ? d[i] : d; return [[p[0] + e * n[0], p[1] + e * n[1]], u]; });
+  const cruce = ([a, u], [b, v]) => { const den = u[0] * v[1] - u[1] * v[0]; if (Math.abs(den) < 1e-12) return a;
+    const t = ((b[0] - a[0]) * v[1] - (b[1] - a[1]) * v[0]) / den; return [a[0] + t * u[0], a[1] + t * u[1]]; };
+  return L.map((_, i) => cruce(L[(i + 3) % 4], L[i]));
+}
+function cuadPartes(P, n) {
+  const pb = f => [P[0][0] + f * (P[1][0] - P[0][0]), P[0][1] + f * (P[1][1] - P[0][1])], pt = f => [P[3][0] + f * (P[2][0] - P[3][0]), P[3][1] + f * (P[2][1] - P[3][1])];
+  return Array.from({length: n}, (_, k) => [pb(k / n), pb((k + 1) / n), pt((k + 1) / n), pt(k / n)]);
+}
+// El dibujo: marco, hojas (triángulo, bisagras y manecilla sobre los lados torcidos), los 4 lados por fuera y los 4 ángulos
+function cuadSVG(tipo, m, ancho = 340, vista = "", mini = false, alto = 260) {
+  const f = formaCuad(m);
+  if (!f.ok) return "";
+  const P = f.P, xs = P.map(p => p[0]), ys = P.map(p => p[1]);
+  const bx1 = Math.min(...xs), bx2 = Math.max(...xs), by1 = Math.min(...ys), by2 = Math.max(...ys);
+  const mar = mini ? 4 : 44, k = Math.min((ancho - 2 * mar) / (bx2 - bx1), (alto - (mini ? 8 : 40)) / (by2 - by1));
+  const W = mini ? ancho : (bx2 - bx1) * k + 2 * mar, H = mini ? alto : (by2 - by1) * k + 2 * mar + 26;
+  const ox = mini ? (ancho - (bx2 - bx1) * k) / 2 : mar, oy = mini ? (alto - (by2 - by1) * k) / 2 : mar;
+  const T = p => [ox + (p[0] - bx1) * k, oy + (by2 - p[1]) * k];  // y hacia abajo
+  const pts = Q => Q.map(T).map(q => q.map(x => x.toFixed(1)).join(",")).join(" ");
+  const col = mini ? "#a0805a" : "#333", hojaC = mini ? "#a0805a" : "#555", tri = mini ? "#a0805a" : "#999", ins = (mini ? 3 : 4) / k;
+  let s = mini ? `<svg width="${W}" height="${H}">` : `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="font:11px sans-serif">`;
+  s += `<polygon points="${pts(P)}" fill="${mini ? "#fffdf8" : "#eef5fb"}" stroke="${col}" stroke-width="2"/>`;
+  const conHojas = ["ventana", "puerta", "vaivén"].includes(tipo.clase);
+  const n = conHojas ? Math.max(1, (tipo.medidas || []).includes("N") ? (+m.N || 2) : tipo.hojas || 1) : 1;
+  const comps = n > 1 ? cuadPartes(P, n) : [P];
+  const abreFuera = /-TL1$/.test(tipo.codigo) || (tipo.apertura ? m.apertura === "exterior" : m.abre === "fuera");
+  comps.forEach((Q, i) => {
+    const H0 = cuadDentro(Q, ins);
+    s += `<polygon points="${pts(H0)}" fill="none" stroke="${hojaC}"/>`;
+    if (!conHojas) {  // fijo: dos reflejos
+      const c = [0, 1].map(j => (H0[0][j] + H0[1][j] + H0[2][j] + H0[3][j]) / 4), dl = Math.min(bx2 - bx1, by2 - by1) * 0.18;
+      s += `<line x1="${T([c[0] - dl, c[1] - dl])[0]}" y1="${T([c[0] - dl, c[1] - dl])[1]}" x2="${T([c[0] + dl / 2, c[1] + dl / 2])[0]}" y2="${T([c[0] + dl / 2, c[1] + dl / 2])[1]}" stroke="${hojaC}" stroke-opacity=".45"/>`;
+      if (!mini) s += `<text x="${T(c)[0]}" y="${T(c)[1] + 22}" text-anchor="middle" fill="#666">fijo descuadrado</text>`;
+      return;
+    }
+    // bisagras: 1 hoja, el lado elegido; varias, las de los lados por fuera y las del medio a la izquierda
+    const izq = n === 1 ? m.bisagras !== "der" : i === n - 1 ? false : i === 0 ? true : i % 2 === 0;
+    const H1 = cuadDentro(Q, 2 * ins), bisL = izq ? [H1[3], H1[0]] : [H1[1], H1[2]], otro = izq ? [H1[1], H1[2]] : [H1[3], H1[0]];
+    const mid = (a, b, t = 0.5) => [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])];
+    const punta = mid(otro[0], otro[1]);
+    if (tipo.clase !== "vaivén") s += `<polyline points="${pts([bisL[0], punta, bisL[1]])}" fill="none" stroke="${tri}" stroke-dasharray="4 3"/>`;
+    const seVen = !vista || (vista === "fuera") === abreFuera;
+    if (tipo.clase !== "vaivén" && seVen) {
+      const nb = tipo.clase === "puerta" ? 3 : 2, e = mini ? 0.6 : 1;
+      for (let j = 0; j < nb; j++) {
+        const t = 0.15 + 0.7 * (nb === 1 ? 0.5 : j / (nb - 1)), c = T(mid(bisL[0], bisL[1], t));
+        s += `<rect x="${c[0] - 2.5 * e}" y="${c[1] - 8 * e}" width="${5 * e}" height="${16 * e}" rx="${1.2 * e}" fill="${col}" fill-opacity=".85"/>`;
+      }
+    }
+    const par = i % 2 === 0 ? i + 1 : i - 1, conPar = par < n, puertaM = tipo.clase !== "ventana";
+    if ((vista !== "fuera" || puertaM) && (n === 1 || !conPar || (m.manecilla === "izq" ? i < par : i > par))) {
+      const e = mini ? 0.6 : 1, alt = Math.hypot(otro[1][0] - otro[0][0], otro[1][1] - otro[0][1]);
+      const t = puertaM && tipo.clase === "puerta" ? Math.min(0.7, 1050 / Math.max(1, alt)) : 0.5;
+      const c = T(izq ? mid(otro[0], otro[1], t) : mid(otro[1], otro[0], t)), dir = izq ? -1 : 1;
+      s += `<rect x="${c[0] - 2.5 * e - dir * 6 * e}" y="${c[1] - 9 * e}" width="${5 * e}" height="${18 * e}" rx="${2 * e}" fill="${col}"/>` +
+           `<line x1="${c[0] - dir * 6 * e}" y1="${c[1] - 4 * e}" x2="${c[0] - dir * 6 * e + dir * 15 * e}" y2="${c[1] - 4 * e}" stroke="${col}" stroke-width="${3.5 * e}" stroke-linecap="round"/>`;
+    }
+  });
+  if (mini) return s + "</svg>";
+  // los 4 lados por fuera, en su lado, y los ángulos en las esquinas
+  const v = f.v, nombres = ["LAB", "LDE", "LAR", "LIZ"];
+  P.forEach((p, i) => {
+    const q = P[(i + 1) % 4], a = T(p), b = T(q), l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    const nx = -(b[1] - a[1]) / l, ny = (b[0] - a[0]) / l;  // hacia fuera en pantalla (y hacia abajo: el giro cambia)
+    const o = 12, ax = a[0] + nx * o, ay = a[1] + ny * o, bx = b[0] + nx * o, by = b[1] + ny * o;
+    s += `<line x1="${ax.toFixed(1)}" y1="${ay.toFixed(1)}" x2="${bx.toFixed(1)}" y2="${by.toFixed(1)}" stroke="#1f4e79"/>` +
+         `<text x="${((ax + bx) / 2 + nx * 13).toFixed(1)}" y="${((ay + by) / 2 + ny * 13 + 4).toFixed(1)}" text-anchor="middle" fill="#1f4e79" data-cota="${nombres[i]}">${mm(Math.round(v[nombres[i]] * 10) / 10)}</text>`;
+  });
+  P.forEach((p, i) => {
+    const a = T(p), b = T(P[(i + 1) % 4]), c = T(P[(i + 3) % 4]), u = [b[0] - a[0], b[1] - a[1]], w = [c[0] - a[0], c[1] - a[1]];
+    const lu = Math.hypot(...u) || 1, lw = Math.hypot(...w) || 1, bi = [u[0] / lu + w[0] / lw, u[1] / lu + w[1] / lw], lb = Math.hypot(...bi) || 1;
+    const g = v[CUAD_ANG[i]], txt = mm(Math.round(g * 10) / 10) + "°", lejos = Math.abs(g - 90) > 10;
+    s += `<text x="${(a[0] + bi[0] / lb * 30).toFixed(1)}" y="${(a[1] + bi[1] / lb * 30 + 4).toFixed(1)}" text-anchor="middle" font-size="10" fill="${lejos ? "#c00" : "#8a4b08"}" data-angulo="${CUAD_ANG[i]}">${txt}</text>`;
+  });
+  if (conHojas) {
+    const txt = tipo.clase === "vaivén" ? "abre a los dos lados" : (m.apertura === "oscilo" && tipo.apertura ? "oscilobatiente, " : "") + "abre hacia " + (abreFuera ? "fuera" : "dentro");
+    s += `<text x="${W / 2}" y="${H - 22}" text-anchor="middle" font-size="12" font-weight="600" fill="${abreFuera ? "#b5651d" : "#1f4e79"}">${txt}</text>`;
+  }
+  s += `<text x="${W / 2}" y="${H - 7}" text-anchor="middle" font-size="10" fill="${f.no_cuadra.length ? "#c00" : "#4f6070"}">descuadrada${f.no_cuadra.length ? ": las medidas no cuadran (mira el aviso)" : ""}${m.tapajuntas?.perfil ? " · tapajuntas calculado como recto" : ""}</text>`;
+  return vista === "fuera" ? espejoSVG(s + "</svg>", W) : s + "</svg>";
+}
 const altoPieza = (t, m) => esInclinado(t, m) ? Math.max(+m.A || 0, +m.A2 || 0) : (+m.A || 0);
 const CLASES_FORMA = ["ventana", "puerta", "corredera", "fijo", "vaivén"];
 const altoCristal = p => p.alto2 ? `${mm(p.alto)} / ${mm(p.alto2)}` : mm(p.alto);
@@ -741,6 +1074,7 @@ function marcoTJSVG(mt, x0, y0, k, fino) {
 // Dibujo con cotas. Con «puntos», un ＋ en cada lado de cada pieza para elegir dónde añadir otra.
 function dibujo(tipo, m, ancho = 340, anexos = [], puntos = false, vista = "", margen = puntos ? 18 : 10) {
   if (!tipo || tipo.clase === "herrajes") return "";  // herrajes sueltos: sin dibujo
+  if (!anexos.length && esCuad(tipo, m) && formaCuad(m).ok) return cuadSVG(tipo, m, ancho, vista);  // descuadrada (27-12-2026)
   const c = colocar(tipo, m, anexos), B = c.ancho, A = c.alto;
   if (B <= 0 || A <= 0 || c.piezas.some(p => p.w <= 0 || p.h <= 0)) return "";
   // fijo inclinado solo: los dos altos con cota por fuera, el de la izquierda a la izquierda (16-12-2026)
