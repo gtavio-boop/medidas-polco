@@ -1303,7 +1303,8 @@ function camposMedidas(t, x, pre, forma = "") {
     // travesaños dentro del fijo (16-12-2026, como en el ordenador)
     (t?.clase === "fijo" ? `<div class="fila">${campoT("TV", "Travesaños verticales")}${campoT("TH", "Travesaños horizontales")}</div>` +
       (+x.TH === 1 ? campoT("HT", "Altura del horizontal, al centro desde abajo (mm; vacío = en medio)") : "") +  // solo cuenta con uno
-      `<div class="gris">Un cristal por hueco; los horizontales enteros y los verticales entre ellos.</div>` : "");
+      `<div class="gris">Un cristal por hueco; los horizontales enteros y los verticales entre ellos.</div>` +
+      (t.campos?.travesanos === false ? `<div class="gris" style="color:#c00">Este fijo no admite travesaños en el programa: si se ponen, se calcula sin ellos y sale PROVISIONAL.</div>` : "") : "");
 }
 
 function pintarHueco() {
