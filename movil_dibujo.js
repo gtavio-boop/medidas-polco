@@ -769,6 +769,7 @@ function cuadMedia(P) {
 // obra) y los escritos más recientemente (m.cuad_orden, el último primero), hasta tener 5 que la definan; el resto lo
 // calcula el programa (lo más parecido a como estaba). Si lo que manda no puede cerrar, lo dice y propone lo más cercano.
 // los lados a la décima de mm y los ángulos a la centésima de grado: con décimas de grado, en 1 m se desviaría ~1 mm
+const gradoCuad = x => Math.floor(x * 10 + 0.5 + 1e-6) / 10;  // como cuadrilatero.decima: el dibujo y los cortes, el mismo número
 const cuadRed = (k, x) => CUAD_LADOS.includes(k) ? Math.round(x * 10) / 10 : Math.round(x * 100) / 100;
 const CUAD_TODAS = [...CUAD_LADOS, ...CUAD_ANG], CUAD_PESO = k => CUAD_LADOS.includes(k) ? 1 : 17.45;
 function cuadFilas(p, claves) {  // derivadas de cada dato respecto a los 5 números de la figura
@@ -1022,7 +1023,7 @@ function cuadSVG(tipo, m, ancho = 340, vista = "", mini = false, alto = 260) {
   });
   D.forEach((t, i) => {  // el ángulo de la esquina i, en la diagonal por fuera
     const a = S(t.fuera[0]), n0 = D[(i + 3) % 4].nor, l = Math.hypot(n0[0] + t.nor[0], n0[1] + t.nor[1]) || 1, nx = (n0[0] + t.nor[0]) / l, ny = (n0[1] + t.nor[1]) / l;
-    const g = v[angs[i]], txt = r1(g) + "°", e = 11 + ocupa(nx, ny, txt, 10);
+    const g = v[angs[i]], txt = mm(gradoCuad(g)) + "°", e = 11 + ocupa(nx, ny, txt, 10);
     s += `<text x="${(a[0] + nx * e).toFixed(1)}" y="${(a[1] + ny * e + 3.5).toFixed(1)}" text-anchor="middle" font-size="10" fill="${Math.abs(g - 90) > 10 ? "#c00" : "#8a4b08"}" data-angulo="${angs[i]}">${txt}</text>`;
   });
   if (!fuera) s += notas.map((t, i) => `<text x="${W / 2}" y="${H - pie + 12 + 14 * i}" text-anchor="middle" font-size="10" fill="#4f6070">${t}</text>`).join("");

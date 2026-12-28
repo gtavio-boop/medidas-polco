@@ -1500,7 +1500,7 @@ function camposMedidas(t, x, pre, forma = "") {
     (!pre && esEscalera(t) ? `<div><label>o la inclinación (grados)</label><input class="num" type="number" min="0" max="80" step="0.1" inputmode="decimal" data-grados placeholder="°"></div>` : "") +
     // travesaños dentro del fijo (16-12-2026, como en el ordenador)
     (t?.clase === "fijo" ? `<div class="fila">${campoT("TV", "Travesaños verticales")}${campoT("TH", "Travesaños horizontales")}</div>` +
-      (+x.TH === 1 ? campoT("HT", "Altura del horizontal, al centro desde abajo (mm; vacío = en medio)") : "") +  // solo cuenta con uno
+      `<div data-solo-un-th="${pre}"${+x.TH === 1 ? "" : " hidden"}>${campoT("HT", "Altura del horizontal, al centro desde abajo (mm; vacío = en medio)")}</div>` +  // solo cuenta con uno
       `<div class="gris">Un cristal por hueco; los horizontales enteros y los verticales entre ellos.</div>` +
       (t.campos?.travesanos === false ? `<div class="gris" style="color:#c00">Este fijo no admite travesaños en el programa: si se ponen, se calcula sin ellos y sale PROVISIONAL.</div>` : "") : "");
 }
@@ -1601,9 +1601,7 @@ function pintarHueco() {
             (grapaTJ(tj.perfil) ? `<label>Grapa</label><select data-k="tj.grapa">${opc([["standard", "standard (monta 10 mm)"], ["minima", "mínima (monta 4 mm)"]], tj.grapa || grapaTJ(tj.perfil))}</select>` : "") +
             // cuáles lleva, por los números del dibujo, como en el ordenador (07-12-2026, Valentín: «mira como salen los tapajuntas»)
             `<label>Cuáles lleva <span style="font-weight:400">(los números del dibujo; también puedes pulsar el número en el dibujo)</span></label>` +
-            `<div class="casillas">${tramosHueco().map(x => `<label class="casilla"><input type="checkbox" data-k="tj.n.${x.n}"${x.activo ? " checked" : ""}> ` +
-              `<span class="num-tj${x.activo ? "" : " no"}">${x.n}</span> ${x.lado} <span class="gris">(${mm(x.largo)})</span></label>`).join("") ||
-              `<span class="gris">Pon primero las medidas</span>`}</div></div>`;
+            `<div class="casillas" id="tj-tramos">${tramosHTML(tramosHueco())}</div></div>`;
         } else html += `<button type="button" class="boton claro" id="b-tj">＋ Añadir tapajuntas</button>`;
       }
       if (h.enmarcado) {
@@ -1618,7 +1616,7 @@ function pintarHueco() {
     }
     // 4 · herrajes y 5 · mano de obra, aparte (23-12-2026, Valentín: «pon primero herrajes y despues mano de obra»)
     html += `<div class="tarjeta">${cab("Herrajes")}` +
-      (suelto || !herrajesSolos(t, h, h.medidas) ? "" : `<label class="casilla"><input type="checkbox" data-k="herrajes_auto"${h.herrajes_auto !== false ? " checked" : ""}> Poner solos los herrajes, gomas y cepillos del PDF de Alucan</label>`) +
+      (suelto ? "" : `<label class="casilla" id="h-solos"${herrajesSolos(t, h, h.medidas) ? "" : " hidden"}><input type="checkbox" data-k="herrajes_auto"${h.herrajes_auto !== false ? " checked" : ""}> Poner solos los herrajes, gomas y cepillos del PDF de Alucan</label>`) +
       `<label>${clave === "herrajes" ? "Herrajes" : "Otros herrajes y accesorios (a mano)"}</label>` +
       `<input id="acc-q" placeholder="🔍 Escribe para buscar: kit, escuadra, cierre, goma…" autocomplete="off"><div id="acc-res" class="resultados" hidden></div>` +
       h.accesorios.map((a, i) => `<div class="acc"><div class="info"><b>${esc(a.codigo)}</b> ${esc(a.descripcion)} <span class="gris">${esc(a.color)}</span></div>` +
@@ -1660,6 +1658,21 @@ function pintarHueco() {
       }
     } catch (e) { tramos = []; }
     return tramos.filter(x => x.largo > 0);
+  };
+  const tramosHTML = ts => ts.map(x => `<label class="casilla"><input type="checkbox" data-k="tj.n.${x.n}"${x.activo ? " checked" : ""}> ` +
+    `<span class="num-tj${x.activo ? "" : " no"}">${x.n}</span> ${x.lado} <span class="gris">(${mm(x.largo)})</span></label>`).join("") ||
+    `<span class="gris">Pon primero las medidas</span>`;
+  // Lo que cambia con una medida, sin volver a pintar la pantalla (28-12-2026): antes, con tapajuntas (AL-14 y AL-15 lo
+  // llevan de entrada), al tocar la otra medida se rehacía todo, se cerraba el teclado y lo que se escribía se perdía
+  const alCambiarMedida = () => {
+    pintarDibujo();
+    const caja = $("#tj-tramos");
+    if (caja) {
+      const html = tramosHTML(tramosHueco());
+      if (caja.dataset.html !== html) { caja.innerHTML = caja.dataset.html = html; caja.querySelectorAll("[data-k]").forEach(enlazar); }
+    }
+    document.querySelectorAll("[data-solo-un-th]").forEach(d => d.hidden = +document.querySelector(`[data-k="${d.dataset.soloUnTh}m.TH"]`)?.value !== 1);
+    const solos = $("#h-solos"); if (solos) solos.hidden = !herrajesSolos(tipoDe(h.tipo), h, h.medidas);
   };
   const ponerTramo = (n, poner) => {
     const tj = h.tapajuntas; if (!tj) return;
@@ -1775,6 +1788,13 @@ function pintarHueco() {
     }
     return false;
   };
+  const enlazar = el => {
+    const medida = /(^|\.)m\./.test(el.dataset.k);
+    el.oninput = () => { if (el.tagName !== "SELECT" && el.type !== "checkbox") { poner(el.dataset.k, el); medida ? alCambiarMedida() : pintarDibujo(); } };
+    // con una medida cambian los tramos del tapajuntas y, con los travesaños del fijo, la altura del horizontal y los
+    // herrajes (22-12-2026): se ponen al día en su sitio, sin rehacer la pantalla (alCambiarMedida)
+    el.onchange = () => { tocado = true; if (poner(el.dataset.k, el)) dibujar(); else if (medida) alCambiarMedida(); else pintarDibujo(); };
+  };
   const eventos = () => {
     document.querySelectorAll("[data-cat]").forEach(b => b.onclick = () => {
       const nueva = CATEGORIAS.find(c => c[0] === b.dataset.cat);
@@ -1786,12 +1806,7 @@ function pintarHueco() {
       dibujar();
     });
     if (h.forma === "cuadrilatero") cuadEnlazar($("#cuad-esquema"), h.medidas);  // antes que lo de abajo: primero cuadra, luego se apunta
-    document.querySelectorAll("[data-k]").forEach(el => {
-      el.oninput = () => { if (el.tagName !== "SELECT" && el.type !== "checkbox") { poner(el.dataset.k, el); pintarDibujo(); } };
-      // con tapajuntas, al acabar de escribir una medida se rehace la lista de números (cambian los tramos)
-      // y con los travesaños del fijo, porque de ellos dependen la altura del horizontal y los herrajes (22-12-2026)
-      el.onchange = () => { tocado = true; if (poner(el.dataset.k, el) || (h.tapajuntas && /(^|\.)m\./.test(el.dataset.k)) || /(^|\.)m\.T[VH]$/.test(el.dataset.k)) dibujar(); else pintarDibujo(); };
-    });
+    document.querySelectorAll("[data-k]").forEach(enlazar);
     enlazarGrados(document.body, k => document.querySelector(`[data-k="m.${k}"]`));  // escalera: desnivel en grados (11-12-2026)
     document.querySelectorAll("[data-quitar-anexo]").forEach(b => b.onclick = () => {
       const n = +b.dataset.quitarAnexo + 1, quitada = h.anexos[n - 1];

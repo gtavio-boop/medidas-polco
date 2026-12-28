@@ -15,7 +15,10 @@ const esSuelto = t => ["cristal", "herrajes"].includes(t?.clase);
 const textoReticula = v => v.reticula?.ancho && (v.reticula.horizontales || v.reticula.verticales) ?
   ` con retícula de ${v.reticula.ancho} mm${v.reticula.color ? " " + v.reticula.color : ""} (${v.reticula.horizontales || 0} horizontales y ${v.reticula.verticales || 0} verticales)` : "";
 const LADO = {derecha:"a la derecha", izquierda:"a la izquierda", arriba:"encima", abajo:"debajo"};
+// Falta la medida de un perfil y ningún documento la da (28-12-2026, Valentín): en vez de los cortes y del cristal sale el motivo
+const cajaBloqueo = r => `<div class="aviso error"><b>⛔ NO CORTAR NI PEDIR EL CRISTAL.</b> ${r.bloqueado.map(esc).join("<br>")}</div>`;
 function textoCristal(r) {
+  if (r.bloqueado?.length) return "medidas bloqueadas";
   if (!r.cristales.length) return `${m2t(r.m2)} m²`;
   return r.cristales.map(p => `${p.uds} × ${mm(p.ancho)} × ${altoCristal(p)}${p.estado === "no cabe" ? " (NO CABE: no pedir)" : p.estado ? " (por confirmar)" : ""}`).join(" + ") + ` = ${m2t(r.m2)} m² por unidad`;
 }
@@ -26,7 +29,7 @@ function tablaHerrajes(r, conPrecio) {
     r.accesorios.map((a, i) => `<tr data-k="herraje:${i}"><td>${esc(a.codigo)}</td><td>${esc(a.descripcion)}</td>` +
       `<td class=n>${mm(a.total_cantidad)} ${esc(a.unidad)}</td>` +
       (conPrecio ? `<td class=n>${a.precio ? eur(a.precio) : "sin precio"}</td><td class=n>${eur(a.importe)}</td>` : "") +
-      `<td class=gris>${a.auto ? (a.origen || (r.tipo?.calculado ? "OPERA" : "PDF")) : "a mano"}${a.nota ? " · " + esc(a.nota) : ""}</td></tr>`).join("") + "</table>";
+      `<td class=gris>${a.auto ? (a.origen || (r.tipo?.calculado ? "calculado" : "PDF")) : "a mano"}${a.nota ? " · " + esc(a.nota) : ""}</td></tr>`).join("") + "</table>";
 }
 // Medidas del cristal en una tabla propia en la hoja de trabajo (Valentín, 06-12-2026: «no veo las medidas del cristal»)
 // Cada cristal lleva su «estado» (27-12-2026): el que no cabe sale tachado y con «NO PEDIR»; el que está por confirmar, avisado. En un
@@ -39,7 +42,7 @@ const nombreCristal = (v, p) => (p.cristal ?? v.cristal.descripcion) || (p.crist
 const porCada = (v, p) => v.cantidad > 1 ? `${p.uds} por ${v.anexos?.length ? "conjunto" : "unidad"}` : "";
 const holguraCristal = v => { const h = [...new Set(v.cristales.map(p => p.holgura || 0))]; return h.length === 1 && h[0] ? ` (${mm(h[0])} mm por lado)` : ""; };
 function tablaCristales(v) {
-  if (!v.cristales?.length) return "";
+  if (v.bloqueado?.length || !v.cristales?.length) return "";
   return `<table style="margin-top:8px"><tr><th>Cristal</th><th class=n>Ancho mm</th><th class=n>Alto mm</th><th class=n>Uds</th><th class=gris>Dónde</th></tr>` +
     v.cristales.map((p, i) => `<tr data-k="cristal:${i}"><td>${esc(nombreCristal(v, p))}</td><td class=n><b style="font-size:15px">${siNoCabe(p, mm(p.ancho))}</b></td>` +
       `<td class=n><b style="font-size:15px">${siNoCabe(p, altoCristal(p))}</b>${p.alto2 ? `<br><span class=gris>izq. / der.</span>` : p.lados ? `<br><span class=gris>lo que lo envuelve</span>` : ""}</td><td class=n><b>${p.uds * v.cantidad}</b>${porCada(v, p) ? `<br><span class=gris>${porCada(v, p)}</span>` : ""}</td>` +
@@ -52,11 +55,23 @@ function tablaCristales(v) {
 const explica = t => t ? `<div class=explica>↳ ${esc(t)}</div>` : "";
 // Cristal descuadrado (27-12-2026): sus 4 lados y sus 4 ángulos, para pedirlo
 const lados4 = p => p.lados ? `<b style="color:#1f4e79">descuadrado: abajo ${mm(p.lados[0])}, der. ${mm(p.lados[1])}, arriba ${mm(p.lados[2])}, izq. ${mm(p.lados[3])}; ángulos ${p.angulos.map(a => mm(a) + "°").join(", ")}</b>` : "";
+// En una ventana torcida (27-12-2026, Valentín: «puedes hacer que los angulos sean iguales que los reales» → «Los dos, junto a
+// cada corte»): en cada punta, el ángulo de la esquina y lo que se gira la tronzadora. Las rectas no llevan «esquinas» y se
+// ven como siempre. p.esquinas = [[punta, ángulo o null si no llega a ninguna esquina], …], en el orden de p.angulo
+function puntasCorte(p) {
+  if (!p.esquinas) return null;
+  const a = String(p.angulo || "90°").split("/"), l = p.esquinas.map(([punta, esquina], i) => ({punta, esquina, giro: a[i] || a[0]}));
+  return p.al_reves ? l.reverse() : l;
+}
+const textoGiro = q => q.giro === "90°" ? "recto" : "tronzadora " + q.giro;
+const textoPunta = q => `${q.punta}: ${q.esquina == null ? "" : `esquina ${mm(q.esquina)}° · `}${textoGiro(q)}`;
+const textoCorte = c => c.esquinas ? puntasCorte(c).map(q => `<div style="font-size:11px${barraDesliza ? "" : ";white-space:nowrap"}">${esc(textoPunta(q))}</div>`).join("") : c.angulo;
 function tablaCortes(r) {
+  if (r.bloqueado?.length) return cajaBloqueo(r);
   if (!r.cortes.length && esSuelto(r.tipo)) return "";  // cristal y herrajes sueltos: sin perfiles
   return "<table><tr><th>Perfil</th><th>Pieza</th><th class=n>Medida mm</th><th class=n>Uds</th><th>Corte</th><th class=gris>Fórmula</th></tr>" +
     r.cortes.map((c, i) => `<tr data-k="corte:${i}"><td><b>${esc(c.perfil)}</b></td><td>${esc(c.nombre)}${c.nota ? ` <span class=gris>(${esc(c.nota)})</span>` : ""}${explica(c.explica)}</td>` +
-      `<td class=n><b>${mm(c.medida)}</b></td><td class=n>${c.uds}</td><td>${c.angulo}</td><td class=gris>${esc(c.formula)}</td></tr>`).join("") + "</table>";
+      `<td class=n><b>${mm(c.medida)}</b></td><td class=n>${c.uds}</td><td>${textoCorte(c)}</td><td class=gris>${esc(c.formula)}</td></tr>`).join("") + "</table>";
 }
 
 // Lo que hay que verificar en el taller (26-12-2026, verificaciones.py), en la hoja de trabajo de cada uno
@@ -150,7 +165,7 @@ function marcaProvisional(taller) {
     `<div style="font-size:22px;font-weight:bold;letter-spacing:2px">PROVISIONAL</div>` +
     (taller ? `<div style="color:#222">No fabricar lo que dependa de esto hasta verificarlo o resolverlo:<ul style="margin:4px 0 0 18px;padding:0">` +
         pend.map(p => `<li>${p.trabajo ? `V${p.trabajo}: ` : ""}${esc(p.texto)}</li>`).join("") + `</ul></div>`
-      : `<div style="color:#222">Presupuesto pendiente de confirmar ${yTexto([...new Set(pend.map(p => ({precio: "algunos precios", cristal: "algún cristal", modelo: "algún modelo", barra: "algunas medidas", medida: "algunas medidas", apertura: "algunos perfiles", marco: "algunos perfiles", hoja: "algunos perfiles", tipo: "algunas medidas", materiales: "algunos materiales", rodamiento: "algunos herrajes", peso: "el peso de las hojas", limite: "el tamaño o el peso de las hojas", color: "algunos colores", refuerzo: "algunos refuerzos"})[p.clase] || "algunas medidas"))])}. No es el precio definitivo.</div>`) +
+      : `<div style="color:#222">Presupuesto pendiente de confirmar ${yTexto([...new Set(pend.map(p => ({precio: "algunos precios", cristal: "algún cristal", modelo: "algún modelo", barra: "algunas medidas", medida: "algunas medidas", bloqueo: "algunas medidas", apertura: "algunos perfiles", marco: "algunos perfiles", hoja: "algunos perfiles", tipo: "algunas medidas", materiales: "algunos materiales", rodamiento: "algunos herrajes", peso: "el peso de las hojas", limite: "el tamaño o el peso de las hojas", color: "algunos colores", refuerzo: "algunos refuerzos"})[p.clase] || "algunas medidas"))])}. No es el precio definitivo.</div>`) +
     `</div>`;
 }
 // La hoja de trabajo entera (con «resultado» y «obra»). El móvil del taller usa este mismo código (25-12-2026, taller.py)
@@ -167,7 +182,7 @@ function hojaHTML() {
       // sin «Cristal: sin cristal», «0 m²» ni el aviso en lo que no lleva cristal (simulación de mosquiteras, 06-12-2026)
       (sinCristal(v) ? "" :
       `Cristal${v.anexos?.some(a => a.cristal_propio) ? " de la pieza 1" : ""}: <b>${esc(v.cristal.descripcion || "sin cristal")}</b>${esc(textoReticula(v))}<br>` +
-      (v.cristales.length ? "Medidas del cristal (ancho × alto, con holgura): " + v.cristales.map(p =>
+      (v.bloqueado?.length ? `Medidas del cristal: <b style="color:#c00">BLOQUEADAS, no pedir</b>` : v.cristales.length ? "Medidas del cristal (ancho × alto, con holgura): " + v.cristales.map(p =>
         `<b>${p.uds * v.cantidad} uds de ${siNoCabe(p, `${mm(p.ancho)} × ${altoCristal(p)}`)}</b>${p.estado === "no cabe" ? ` <b style="color:#c00">NO PEDIR</b>` : p.estado ? " (por confirmar)" : ""}${p.alto2 ? " (inclinado)" : ""}${p.lados ? " (descuadrado: " + lados4(p).replace(/<[^>]+>/g, "").replace(/^descuadrado: /, "") + ")" : ""}${p.donde && p.donde !== "hojas" ? " (" + esc(p.donde) + ")" : ""}`).join(" + ") +
         ` <span class=gris>(con la holgura${holguraCristal(v)}) · ${m2t(v.m2)} m² por unidad</span>` : `${m2t(v.m2)} m²`) +
       v.notas_cristal.map(n => `<div class=aviso>${esc(n)}</div>`).join("")) +
@@ -189,15 +204,19 @@ function hojaHTML() {
     `Las piezas a 45° van con los ingletes enfrentados: comparten el corte. Los cortes especiales (55,3°, 20,6°…) son lo que se gira ` +
     `la tronzadora desde el corte recto (90° en la hoja = recto) y no comparten corte. El desperdicio cuenta solo lo que se tira (disco, despunte, ` +
     `triángulos de los ingletes sueltos y sobras demasiado cortas); los retales aprovechables no cuentan.</p>` +
+    (resultado.optimizado.some(g => g.barras.some(b => b.piezas.some(p => p.esquinas))) ? `<p class=gris><b>Ventanas torcidas:</b> debajo de cada corte, primero ` +
+      `<b style="color:${COLOR_ESQ}">esq.</b> = ángulo de la esquina, medido por dentro, y debajo <b style="color:${COLOR_GIRO}">tronz.</b> = lo que se gira la tronzadora desde el corte recto.</p>` : "") +
     resultado.optimizado.map(g => `<div style="margin:10px 0;page-break-inside:avoid"><b>${esc(g.perfil)}</b> ${esc(g.nombre)} · ${esc(g.color)} · ` +
       `${g.barras.length} barra${g.barras.length > 1 ? "s" : ""} de ${mm(g.largo)} mm · desperdicio ${mm(g.desperdicio_pct)} %` +
+      (g.sin_confirmar ? `<div class=gris>Largo de barra sin confirmar: se cuentan ${mm(g.largo)} mm. Medir la barra antes de cortar.</div>` : "") +
       g.avisos.map(a => `<div class="aviso error">${esc(a)}</div>`).join("") +
       (g.pendientes?.length ? `<div class="aviso error"><b>Pendientes (fuera del corte):</b> ` +
         g.pendientes.map(p => `${mm(p.medida)} (${esc(p.ref)})`).join(", ") + `</div>` : "") +
       g.barras.map((b, i) => barraSVG(b, g, i) +
-        `<div class=gris>Barra ${i + 1}: ${b.piezas.map(p => mm(p.medida) + (p.angulo && p.angulo !== "90°" ? " ⟋" + angBarra(p) : "")).join(" + ")}` +
-        `${b.compartidos ? ` · ${b.compartidos} corte${b.compartidos > 1 ? "s" : ""} a 45° compartido${b.compartidos > 1 ? "s" : ""} (ahorra${b.compartidos > 1 ? "n" : ""} ${mm(b.ahorro)} mm)` : ""}` +
-        ` · sobra ${mm(b.sobra)} mm${b.aprovechable ? " (retal aprovechable)" : ""}</div>`).join("") +
+        `<div class=gris>Barra ${i + 1}: ${b.piezas.some(p => p.esquinas) ? piezasBarra(b) :
+          b.piezas.map(p => mm(p.medida) + (p.angulo && p.angulo !== "90°" ? " ⟋" + angBarra(p) : "")).join(" + ")}` +
+        `${b.compartidos ? `${b.piezas.some(p => p.esquinas) ? "" : " · "}${b.compartidos} corte${b.compartidos > 1 ? "s" : ""} a 45° compartido${b.compartidos > 1 ? "s" : ""} (ahorra${b.compartidos > 1 ? "n" : ""} ${mm(b.ahorro)} mm)` : ""}` +
+        `${b.piezas.some(p => p.esquinas) && !b.compartidos ? "" : " · "}sobra ${mm(b.sobra)} mm${b.aprovechable ? " (retal aprovechable)" : ""}</div>`).join("") +
       `</div>`).join("") + "</div>" +
     `<p class=gris>Fórmulas de corte del PDF «Despieces Series Alucan» (salvo lo que el libro no trae: precercos, techos, barandillas…, calculado por el programa). Ángulos de corte orientativos.</p>`;
 }
@@ -211,6 +230,10 @@ const angBarra = p => p.al_reves && String(p.angulo || "").includes("/") ? p.ang
 // iba a la escala del largo de la barra (unos 40 mm de 6000) y el corte salía casi recto, y en el móvil recto del todo.
 // Ahora cada corte lleva su ángulo de verdad y el SVG se encoge entero, sin deformarlo. Las piezas van a escala por su
 // línea del medio; las muy cortas se ensanchan lo justo para leer el número. Solo dibujo: no cambia medidas ni reparto.
+const COLOR_ESQ = "#8a4b08", COLOR_GIRO = "#1f4e79";
+// Las piezas de la barra una a una, con sus dos puntas en el orden en que van (izquierda y derecha de la barra)
+const piezasBarra = b => b.piezas.map(p => `<div style="margin-left:14px"><b>${mm(p.medida)}</b>${p.ref ? ` (${esc(p.ref)})` : ""} · ` +
+  (p.esquinas ? puntasCorte(p).map(q => esc(textoPunta(q))).join(" &nbsp;|&nbsp; ") : p.angulo && p.angulo !== "90°" ? "⟋" + angBarra(p) : "recto") + `</div>`).join("");
 function barraSVG(b, g, n) {
   const H = 30, base = anchoBarra(), ancho = (t, px) => String(t).length * px * 0.58;
   const ps = b.piezas.map((p, j) => {
@@ -218,9 +241,11 @@ function barraSVG(b, g, n) {
     // 90 = recto, 45 = inglete y los especiales (55,3, 20,6…) con su inclinación (revisión del 16-12-2026, caso 6)
     const tg = x => x === 90 ? 0 : Math.min(2, Math.tan(x * Math.PI / 180)), ti = tg(izq), td = tg(der);
     const num = mm(p.medida), ref = String(p.ref || "");
-    return {p, ti, td, num, ref, s: j % 2 ? -1 : 1,  // una sí y otra no con la cara larga arriba
+    const puntas = puntasCorte(p), corto = q => [q.esquina == null ? "" : mm(q.esquina) + "°", q.giro === "90°" ? "recto" : q.giro];
+    const rot = puntas && puntas.map(corto), anchoRot = rot ? rot.reduce((s, r) => s + Math.max(...r.map(t => ancho(t, 10))), 14) : 0;
+    return {p, ti, td, num, ref, rot, s: j % 2 ? -1 : 1,  // una sí y otra no con la cara larga arriba
       medio: p.medida - (g.ancho_inglete || 0) * (ti + td) / 2,
-      min: Math.max(ancho(num, 11) + 6, ancho(ref, 9) + 12 * (ti + td) + 4, H / 2 * (ti + td) + 5)};
+      min: Math.max(ancho(num, 11) + 6, ancho(ref, 9) + 12 * (ti + td) + 4, H / 2 * (ti + td) + 5, anchoRot)};
   });
   const hueco = j => {  // entre la pieza j y la de antes, en la línea del medio
     const a = ps[j - 1], c = ps[j];
@@ -238,20 +263,29 @@ function barraSVG(b, g, n) {
   }
   const W = Math.max(base, Math.ceil(total(e))), r = x => +x.toFixed(1);
   let x = 0;
+  // debajo de cada punta: la esquina y el giro; con «esq.» y «tronz.» delante si caben en toda la barra
+  const conRot = ps.some(q => q.rot), HT = H + (conRot ? 25 : 0);
+  const conNombre = q => q.rot.map(([e, t]) => [e && "esq. " + e, t === "recto" ? t : "tronz. " + t]);
+  const caben = ps.every(q => !q.rot || conNombre(q).reduce((s, r) => s + Math.max(...r.map(t => ancho(t, 10))), 14) <= Math.max(q.min, q.medio * e));
+  const rotulos = (q, x0, x1) => {
+    if (!q.rot) return "";
+    return (caben ? conNombre(q) : q.rot).map((r, k) => r.map((t, f) => t && `<text x="${r1(k ? x1 - 3 : x0 + 3)}" y="${H + 11 + 11 * f}" font-size="10" ` +
+      `text-anchor="${k ? "end" : "start"}" fill="${f ? COLOR_GIRO : COLOR_ESQ}">${esc(t)}</text>`).join("")).join("");
+  }, r1 = v => +v.toFixed(1);
   const piezas = ps.map((q, j) => {
     const x0 = x + huecos[j], w = Math.max(q.min, q.medio * e), x1 = x0 + w, i = q.s * q.ti * H / 2, d = q.s * q.td * H / 2, cx = r((x0 + x1) / 2);
     x = x1;
     const letra = (t, y, px) => `<text x="${cx}" y="${y}" font-size="${px}">${esc(t)}</text>`, junto = `${q.num} (${q.ref})`;
-    return `<g><title>${q.num} mm · corte a ${esc(angBarra(q.p))}${q.p.comparte ? " · comparte el corte a 45° con la de antes" : ""} · ${esc(q.ref)}</title>` +
+    return `<g><title>${q.num} mm · ${q.p.esquinas ? puntasCorte(q.p).map(z => esc(textoPunta(z))).join(" | ") : "corte a " + esc(angBarra(q.p))}${q.p.comparte ? " · comparte el corte a 45° con la de antes" : ""} · ${esc(q.ref)}</title>` +
       `<polygon points="${r(x0 - i)},0 ${r(x1 + d)},0 ${r(x1 - d)},${H} ${r(x0 + i)},${H}" fill="${q.ti || q.td ? "#6fa3d6" : "#8db6de"}"/>` +
       // el número en una línea si cabe; si no, el número en el lado largo y la ventana en el corto
       (!q.ref ? letra(q.num, 19, 11) : ancho(junto, 11) + 5 * (q.ti + q.td) + 4 <= w ? letra(junto, 19, 11)
-        : q.s > 0 || !(q.ti || q.td) ? letra(q.num, 13, 11) + letra(q.ref, 25, 9) : letra(q.ref, 11, 9) + letra(q.num, 24, 11)) + `</g>`;
+        : q.s > 0 || !(q.ti || q.td) ? letra(q.num, 13, 11) + letra(q.ref, 25, 9) : letra(q.ref, 11, 9) + letra(q.num, 24, 11)) + rotulos(q, x0, x1) + `</g>`;
   }).join("");
   const xs = r(x + fin), ws = r(Math.max(0, W - x - fin));
   let rayas = "";
   for (let k = -H; k < ws; k += 11) rayas += `M${k} ${H}l${H} ${-H}`;
-  return `<div style="overflow-x:auto;margin:4px 0 2px"><svg viewBox="-1 -1 ${W + 2} ${H + 2}" role="img" aria-label="Barra ${n + 1}" ` +
+  return `<div style="overflow-x:auto;margin:4px 0 2px"><svg viewBox="-1 -1 ${W + 2} ${HT + 2}" role="img" aria-label="Barra ${n + 1}" ` +
     `style="display:block;width:100%;height:auto${barraDesliza ? `;min-width:${W}px` : ""}" text-anchor="middle" fill="#0f2c47">` +
     `<rect x="-0.5" y="-0.5" width="${W + 1}" height="${H + 1}" rx="3" fill="#f6f7f9" stroke="#c7d2de"/>${piezas}` +
     (b.sobra > 0 && ws > 0 ? `<svg x="${xs}" y="0" width="${ws}" height="${H}"><path d="${rayas}" stroke="#e2e6ea" stroke-width="4"/></svg>` +
