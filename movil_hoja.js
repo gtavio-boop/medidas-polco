@@ -16,6 +16,9 @@ const textoReticula = v => v.reticula?.ancho && (v.reticula.horizontales || v.re
   ` con retícula de ${v.reticula.ancho} mm${v.reticula.color ? " " + v.reticula.color : ""} (${v.reticula.horizontales || 0} horizontales y ${v.reticula.verticales || 0} verticales)` : "";
 const LADO = {derecha:"a la derecha", izquierda:"a la izquierda", arriba:"encima", abajo:"debajo"};
 // Falta la medida de un perfil y ningún documento la da (28-12-2026, Valentín): en vez de los cortes y del cristal sale el motivo
+// Con rellenos distintos por hueco (28-12-2026): el del trabajo solo va en los huecos que no dicen otra cosa, si queda alguno
+const huecosOtros = v => divisionCorta(v.medidas).length > 0;
+const soloHuecos = v => !v.cristal?.descripcion && huecosOtros(v);
 const cajaBloqueo = r => `<div class="aviso error"><b>⛔ NO CORTAR NI PEDIR EL CRISTAL.</b> ${r.bloqueado.map(esc).join("<br>")}</div>`;
 function textoCristal(r) {
   if (r.bloqueado?.length) return "medidas bloqueadas";
@@ -86,7 +89,7 @@ function avisoVerificar(v) {
     (x.estado ? "" : `<ul style="margin:4px 0 4px 18px;padding:0">${x.textos.map(t => `<li>${esc(t)}</li>`).join("")}</ul>Cuando esté verificado y hecho, apúntalo en POLCO con las medidas buenas.`) + `</div>`;
 }
 // El cristal de un trabajo en una línea; en un conjunto, también el de las piezas que llevan el suyo
-const cristalTrabajo = v => [v.cristal.descripcion || "sin cristal", ...(v.anexos || []).flatMap((a, i) => a.cristal_propio && !a.desconocido ? [`pieza ${i + 2}: ${a.cristal?.descripcion || "sin cristal"}`] : [])].join("; ");
+const cristalTrabajo = v => [v.cristal.descripcion || "sin cristal", ...divisionCorta(v.medidas), ...(v.anexos || []).flatMap((a, i) => a.cristal_propio && !a.desconocido ? [`pieza ${i + 2}: ${a.cristal?.descripcion || "sin cristal"}`] : [])].join("; ");
 // Trabajos cuyo modelo no está en el programa: en el papel del cliente y en la hoja salen en una lista aparte, nunca se pierden
 const cajaDesconocidos = taller => (resultado.desconocidos || []).map(x => `<div class=bloque style="border:2px solid #c00"><b>${taller ? "V" : ""}${x.n}. ${taller ? `Modelo desconocido: ${esc(x.tipo)}` : "Trabajo por definir"}</b>${x.ubicacion ? " — " + esc(x.ubicacion) : ""}` +
   (taller ? `<div class="aviso error">⚠️ ${esc(x.texto)}</div>` : `<br>Pendiente de confirmar el modelo. No está incluido en el total.`) + `</div>`).join("");
@@ -177,13 +180,13 @@ function hojaHTML() {
       `<div style="display:flex;gap:14px"><div>${dibujoVistas(v.tipo, medidasDib(v), 220, anexosDe(v))}</div><div style="flex:1">` +
       `Serie <b>${esc(v.tipo.serie)}</b> (${esc(v.tipo.titulo)}${v.tipo.pagina ? `, pág. ${esc(v.tipo.pagina)} del despiece` : ""})<br>` +
       (v.tipo.clase === "herrajes" ? `<b>${medidasTexto(v)}</b>` : v.tipo.clase === "cristal" ? `Medidas del cristal: <b>${medidasTexto(v)}</b> mm` :
-        `Medidas: <b>${medidasTexto(v)}</b> mm · Color: <b>${esc(v.color)}</b>`) + textoPiezas(v, true) +
+        `Medidas: <b>${medidasTexto(v)}</b> mm · Color: <b>${esc(v.color)}</b>`) + textoPiezas(v, true) + divisionDoc(v, true) +
       (v.apertura ? ` · Apertura: <b>${esc(v.apertura)}</b>` : "") + (v.sentido ? ` · Sentido: <b>${esc(v.sentido)}</b>` : "") + (v.tapajuntas ? ` · Tapajuntas: <b>${esc(v.tapajuntas.texto)}</b>${v.tapajuntas.taller ? ` (<b>${esc(v.tapajuntas.taller)}</b>)` : ""}` : "") + (v.enmarcado ? ` · Enmarcado: <b>${esc(v.enmarcado.texto)}</b>` : "") + "<br>" +
       // sin «Cristal: sin cristal», «0 m²» ni el aviso en lo que no lleva cristal (simulación de mosquiteras, 06-12-2026)
       (sinCristal(v) ? "" :
-      `Cristal${v.anexos?.some(a => a.cristal_propio) ? " de la pieza 1" : ""}: <b>${esc(v.cristal.descripcion || "sin cristal")}</b>${esc(textoReticula(v))}<br>` +
+      `Cristal${v.anexos?.some(a => a.cristal_propio) ? " de la pieza 1" : ""}${huecosOtros(v) ? " (donde no se dice otra cosa)" : ""}: <b>${esc(v.cristal.descripcion || "sin cristal")}</b>${esc(textoReticula(v))}<br>` +
       (v.bloqueado?.length ? `Medidas del cristal: <b style="color:#c00">BLOQUEADAS, no pedir</b>` : v.cristales.length ? "Medidas del cristal (ancho × alto, con holgura): " + v.cristales.map(p =>
-        `<b>${p.uds * v.cantidad} uds de ${siNoCabe(p, `${mm(p.ancho)} × ${altoCristal(p)}`)}</b>${p.estado === "no cabe" ? ` <b style="color:#c00">NO PEDIR</b>` : p.estado ? " (por confirmar)" : ""}${p.alto2 ? " (inclinado)" : ""}${p.lados ? " (descuadrado: " + lados4(p).replace(/<[^>]+>/g, "").replace(/^descuadrado: /, "") + ")" : ""}${p.donde && p.donde !== "hojas" ? " (" + esc(p.donde) + ")" : ""}`).join(" + ") +
+        `<b>${p.uds * v.cantidad} uds de ${siNoCabe(p, `${mm(p.ancho)} × ${altoCristal(p)}`)}</b>${p.estado === "no cabe" ? ` <b style="color:#c00">NO PEDIR</b>` : p.estado ? " (por confirmar)" : ""}${p.alto2 ? " (inclinado)" : ""}${p.lados ? " (descuadrado: " + lados4(p).replace(/<[^>]+>/g, "").replace(/^descuadrado: /, "") + ")" : ""}${p.donde && p.donde !== "hojas" ? " (" + esc(p.donde) + ")" : ""}${p.sitio ? " (" + esc(p.sitio) + ")" : ""}${p.sitio && p.cristal_propio ? " <b>" + esc(p.cristal || "sin relleno") + "</b>" : ""}`).join(" + ") +
         ` <span class=gris>(con la holgura${holguraCristal(v)}) · ${m2t(v.m2)} m² por unidad</span>` : `${m2t(v.m2)} m²`) +
       v.notas_cristal.map(n => `<div class=aviso>${esc(n)}</div>`).join("")) +
       avisosFuertes(v).map(a => `<div class="aviso error">⚠️ ${esc(a)}</div>`).join("") +

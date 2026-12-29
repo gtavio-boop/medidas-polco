@@ -4,7 +4,7 @@ const mm = n => (Math.round(n * 10) / 10).toLocaleString("es-ES");
 // Travesaños dentro de un fijo (16-12-2026, Valentín, obra 518/2026 de OPERA): TV verticales y TH horizontales,
 // repartidos (o el horizontal a la altura HT, al centro, desde abajo). Como en OPERA: los horizontales enteros y los
 // verticales entre ellos. yTopIn(x) = y de la cara de dentro del marco de arriba (recto o inclinado).
-const travFijo = m => ({nv: Math.max(0, Math.min(20, Math.floor(+m?.TV || 0))), nh: Math.max(0, Math.min(20, Math.floor(+m?.TH || 0))), ht: +m?.HT || 0});
+const travFijo = m0 => { const z = m0?.division?.fijo, m = z && !z.luz ? {TV: z.nv, TH: z.nh, HT: z.ph?.[0]} : m0; return {nv: Math.max(0, Math.min(20, Math.floor(+m?.TV || 0))), nh: Math.max(0, Math.min(20, Math.floor(+m?.TH || 0))), ht: +m?.HT || 0}; };
 function travesanosSVG(m, x0, yb, w, yTopIn, d, k, o) {
   const {nv, nh, ht} = travFijo(m), xl = x0 + d, xr = x0 + w - d, ybi = yb - d, tv = Math.max(3, 30 * k);
   const cw = (xr - xl - nv * tv) / (nv + 1), xs = Array.from({length: nv + 1}, (_, i) => xl + i * (cw + tv));
@@ -29,6 +29,295 @@ function travesanosSVG(m, x0, yb, w, yTopIn, d, k, o) {
   for (const y of tops) s += `<rect x="${xl}" y="${y.toFixed(1)}" width="${Math.max(0, xr - xl)}" height="${tv.toFixed(1)}" ${est}/>`;
   return s;
 }
+// ------ Metopas, rellenos y unidades dentro de una hoja o de un fijo
+// 28-12-2026, Valentín: «1-Permitir poner metopas interiores horizontales o verticales en los cerramientos y elegir que metopa
+// quieres poner. 2-poder poner varios rellenos en una misma Ud de obra, por ejemplo una puerta con una metopa central con bichapa en
+// parte inferior y cristal en la parte superior. 3-insertar dentro de una misma Ud de obra otras Uds, por ejemplo dentro de un marco
+// fijo con varias metopas intercalar ventanillos en el hueco que yo quiera». El dato es x.division (explicado en metopas.py): lo usan
+// igual el trabajo, las piezas añadidas y la app del móvil, con este mismo panel y este mismo dibujo.
+const metopasDe = t => (t && (t.campos?.metopas || tipoActualDe(t)?.campos?.metopas)) || {};
+const ZONAS_DIV = ["hojas", "fijo"], MAX_METOPAS = 12;
+const nMetopas = v => Math.max(0, Math.min(MAX_METOPAS, Math.floor(+v || 0)));
+const hayDivision = z => !!z && (nMetopas(z.nh) > 0 || nMetopas(z.nv) > 0 || Object.values(z.filas || {}).some(n => +n > 0) || Object.keys(z.huecos || {}).length > 0);
+const filasDiv = z => {  // metopas entre las enteras en cada franja
+  const enh = z.enteras !== "v", llenas = nMetopas(enh ? z.nh : z.nv), otras = nMetopas(enh ? z.nv : z.nh);
+  return Array.from({length: llenas + 1}, (_, i) => z.filas?.[i] == null || z.filas[i] === "" ? otras : nMetopas(z.filas[i]));
+};
+// Igual que metopas.repartir y metopas.celdas (Python): lo que se dibuja es lo que se corta
+function repartirDiv(largo, n, ancho, centros, desde) {
+  const p = Array.from({length: n}, (_, i) => +centros?.[i] > 0 ? +centros[i] - desde - ancho / 2 : null);
+  for (let i = 0; i < n;) {
+    if (p[i] != null) { i++; continue; }
+    let j = i; while (j < n && p[j] == null) j++;
+    const a = i ? p[i - 1] + ancho : 0, b = j < n ? p[j] : largo, libre = (b - a - (j - i) * ancho) / (j - i + 1);
+    for (let k = i; k < j; k++) p[k] = a + (k - i + 1) * libre + (k - i) * ancho;
+    i = j;
+  }
+  const bordes = [0, ...p.flatMap(q => [q, q + ancho]), largo];
+  for (let k = 0; k < bordes.length; k += 2) if (!(bordes[k + 1] - bordes[k] > 1)) return null;
+  return p;
+}
+function celdasDiv(z, W, H, t, ox = 0, oy = 0) {  // {huecos, metopas} desde la esquina de abajo a la izquierda, o null si no caben
+  const enh = z.enteras !== "v", [largo, ancho] = enh ? [H, W] : [W, H], cuantas = filasDiv(z);
+  const [p1, p2, o1, o2] = enh ? [z.ph, z.pv, oy, ox] : [z.pv, z.ph, ox, oy];
+  const enteras = repartirDiv(largo, cuantas.length - 1, t, p1, o1);
+  if (!enteras) return null;
+  const caja = (a, b, c, d) => enh ? {x: c, y: a, w: d - c, h: b - a} : {x: a, y: c, w: b - a, h: d - c};
+  const huecos = [], metopas = enteras.map(e => ({...caja(e, e + t, 0, ancho), eje: enh ? "h" : "v", entera: true}));
+  const bordes = [0, ...enteras.flatMap(e => [e, e + t]), largo], nc = nMetopas(enh ? z.nv : z.nh);
+  for (let i = 0; i < cuantas.length; i++) {
+    const c = cuantas[i], a = bordes[2 * i], b = bordes[2 * i + 1], cortas = repartirDiv(ancho, c, t, c === nc ? p2 : [], o2);
+    if (!cortas) return null;
+    for (const e of cortas) metopas.push({...caja(a, b, e, e + t), eje: enh ? "v" : "h", entera: false});
+    const lados = [0, ...cortas.flatMap(e => [e, e + t]), ancho];
+    for (let k = 0; k <= c; k++)
+      huecos.push({...caja(a, b, lados[2 * k], lados[2 * k + 1]), clave: enh ? `${i},${k}` : `${k},${i}`,
+        fila: enh ? i : k, col: enh ? k : i, filas: enh ? cuantas.length : c + 1, cols: enh ? c + 1 : cuantas.length});
+  }
+  [...huecos].sort((p, q) => Math.round(q.y + q.h) - Math.round(p.y + p.h) || Math.round(p.x) - Math.round(q.x)).forEach((h, i) => h.n = i + 1);
+  return {huecos, metopas};
+}
+function sitioDiv(h, total) {  // «arriba», «abajo, a la derecha»…
+  if (total === 1) return "";
+  const en = (i, de, a, b, medio, resto) => de === 1 ? "" : i === 0 ? a : i === de - 1 ? b : de === 3 ? medio : resto(i + 1);
+  return [en(h.fila, h.filas, "abajo", "arriba", "en medio", n => `fila ${n} desde abajo`),
+          en(h.col, h.cols, "a la izquierda", "a la derecha", "en el centro", n => `columna ${n} desde la izquierda`)].filter(Boolean).join(", ");
+}
+const anchoMetopa = (t, zona, z) => { const l = metopasDe(t)[zona] || []; return +z.ancho || (l.find(q => q.codigo === z.metopa) || l.find(q => q.de_siempre) || l[0])?.ancho || 30; };
+// Hueco libre de la zona: el del cálculo (luz y fuera) o, mientras se escribe, uno muy parecido
+function luzDiv(t, x, zona, z) {
+  if (z.luz) return [...z.luz, ...(z.fuera || [0, 0])];
+  const arriba = zona === "fijo" && t.clase !== "fijo", m = arriba ? 0 : zona === "hojas" ? 75 : 45;
+  return [(+x.B || 0) / (zona === "hojas" ? Math.max(1, t.hojas || 1) : 1) - 2 * m, (arriba ? +x.A1 || 0 : +x.A || 0) - 2 * m, m, m];
+}
+const celdasZona = (t, x, zona, z) => {
+  const [W, H, ox, oy] = luzDiv(t, x, zona, z), a = anchoMetopa(t, zona, z);
+  return {W, H, ox, oy, a, c: W > 0 && H > 0 ? celdasDiv(z, W, H, a, ox, oy) : null};
+};
+const esOpaco = c => !!c?.codigo && (/^CH/i.test(c.codigo) || ["Panel / chapa", TIPO_PANEL_PUERTA, "Madera"].includes(c.tipo || datosCristal(c)?.tipo || ""));
+// La zona partida, dibujada en el rectángulo (px, py, pw, ph) de la pantalla
+function divisionSVG(t, x, zona, px, py, pw, ph, k, o) {
+  const z = x.division?.[zona];
+  if (!hayDivision(z) || pw < 6 || ph < 6) return "";
+  const {W, H, a, c} = celdasZona(t, x, zona, z);
+  if (!c) return o.textos ? `<text x="${px + pw / 2}" y="${py + ph / 2}" text-anchor="middle" font-size="10" fill="#c00">las metopas no caben</text>` : "";
+  const sx = pw / W, sy = ph / H, X = v => px + v * sx, Y = v => py + ph - v * sy, r = v => +v.toFixed(1);
+  let s = "", textos = "";
+  for (const h of c.huecos) {
+    const q = z.huecos?.[h.clave] || {}, hx = X(h.x), hy = Y(h.y + h.h), hw = h.w * sx, hh = h.h * sy;
+    const u = q.modo === "unidad" ? q.unidad || {} : null, tu = u && (u.info || tipoActualDe({codigo: u.tipo}));
+    s += `<g data-hueco="${zona}|${h.clave}">`;
+    if (tu) s += ventanaSVG(tu, {A: hh / k, B: hw / k, A1: 0, B1: 0, bisagras: u.bisagras, manecilla: u.manecilla, abre: u.abre, apertura: u.apertura},
+      hx, hy, k, {...o, textos: false, ins: Math.min(o.ins, 3), parteHoja: "", cotasFuera: false, fondo: "#fff"});
+    else if (q.modo === "relleno" ? (q.opaco ?? esOpaco(q.cristal)) : (q.opaco ?? esOpaco(x.cristal)))
+      s += `<rect x="${r(hx)}" y="${r(hy)}" width="${r(hw)}" height="${r(hh)}" fill="#c9d1d8" stroke="${o.hoja}" stroke-width=".6" data-opaco="1"/>`;
+    else s += `<rect x="${r(hx)}" y="${r(hy)}" width="${r(hw)}" height="${r(hh)}" fill="${q.modo === "relleno" ? "#dcebd9" : o.fondo}" stroke="${o.hoja}" stroke-width=".6"/>` + (hw > 10 && hh > 10 ?
+      `<line x1="${r(hx + hw * 0.3)}" y1="${r(hy + hh * 0.7)}" x2="${r(hx + hw * 0.62)}" y2="${r(hy + hh * 0.38)}" stroke="${o.hoja}" stroke-opacity=".45"/>` : "");
+    s += `</g>`;
+    if (o.textos && c.huecos.length > 1 && hw > 14 && hh > 14)
+      textos += `<text x="${r(hx + 8)}" y="${r(hy + 12)}" text-anchor="middle" font-size="10" font-weight="700" fill="#8a4b08" stroke="#fff" stroke-width="3" paint-order="stroke" data-hueco="${zona}|${h.clave}">${h.n}</text>`;
+  }
+  for (const q of [...c.metopas].sort((p, q) => p.entera - q.entera)) {
+    const g = Math.max(q.eje === "h" ? a * sy : a * sx, 3);
+    s += q.eje === "h" ? `<rect x="${r(X(q.x))}" y="${r(Y(q.y + a / 2) - g / 2)}" width="${r(q.w * sx)}" height="${r(g)}" fill="${o.fondo}" stroke="${o.col}" data-metopa="h"/>`
+      : `<rect x="${r(X(q.x + a / 2) - g / 2)}" y="${r(Y(q.y + q.h))}" width="${r(g)}" height="${r(q.h * sy)}" fill="${o.fondo}" stroke="${o.col}" data-metopa="v"/>`;
+  }
+  return s + textos;
+}
+// ------ el panel para elegirlo: el mismo en el ordenador y en el móvil
+const movilDiv = () => typeof CRISTALES === "undefined";
+const cristalesDiv = () => typeof CRISTALES !== "undefined" ? CRISTALES : cristales();
+const campoDiv = (txt, el, tit = "") => movilDiv() ? `<label>${txt}</label>${el}` : `<label${tit ? ` title="${tit}"` : ""}>${txt} ${el}</label>`;
+const opcDiv = (l, v) => l.map(([k, n]) => `<option value="${esc(k)}"${String(k) === String(v ?? "") ? " selected" : ""}>${esc(n)}</option>`).join("");
+const zonaNueva = () => ({metopa: "", enteras: "h", nh: 0, nv: 0, ph: [], pv: [], filas: {}, huecos: {}});
+const valeDentro = t => !!t && ["ventana", "puerta", "fijo", "corredera"].includes(t.clase) && (t.medidas || []).every(k => k === "A" || k === "B") && !/-(PH|PV|TL)/.test(t.codigo);
+const directoDiv = (t, zona, tu) => zona === "fijo" && tu?.clase === "ventana" && tu.serie === t?.serie;
+const nombreZona = (t, zona) => zona === "hojas" ? (t.hojas > 1 ? "En las hojas (igual en todas)" : "En la hoja") : t.clase === "fijo" ? "En el fijo" : "En el fijo de arriba";
+function unidadNueva(t) {
+  const de = s => DATOS.tipos.filter(q => q.serie === s && valeDentro(q)), suyos = de(t.serie);
+  const l = suyos.length ? suyos : de("AL16"), q = l.find(x => /-V1P$/.test(x.codigo)) || l.find(x => x.clase === "ventana") || l[0];
+  return {tipo: q?.codigo || "", montaje: "directo", holgura: 0, bisagras: "izq", manecilla: "der", abre: "dentro", apertura: "practicable", cristal_propio: false, cristal: null};
+}
+const nuevoCristalDiv = (q, antes) => !q ? null : typeof cristalObj === "function" ? cristalObj(q, antes) : cristalDe(q);
+function cristalDivHTML(at, c, t, x, conIgual) {  // conIgual: true = va el del trabajo (o la pieza)
+  const C = [...cristalesDiv()], modo = conIgual ? "igual" : c ? datosCristal(c)?.tipo || c.tipo || "" : "", d = c ? datosCristal(c) : null, tope = topeCristal(t, x);
+  if (d && !C.some(q => q.codigo === d.codigo)) C.push({...d, composicion: d.composicion || d.descripcion || d.codigo});
+  const precio = q => typeof precioCristal === "function" ? ` · ${precioCristal(q)}` : "";
+  let h = campoDiv(conIgual == null ? "Relleno" : "Cristal o relleno", `<select ${at("cri-tipo")} style="max-width:240px">` + (conIgual == null ? "" : `<option value="igual"${conIgual ? " selected" : ""}>— El mismo del trabajo —</option>`) +
+    `<option value=""${modo === "" ? " selected" : ""}>— Sin nada —</option>` + opcionesConMotivo(valoresCristal(C, "tipo", t, x), modo, t) + `</select>`);
+  if (!d || conIgual) return h;
+  h += campoDiv("Color / acabado", `<select ${at("cri-acab")} style="max-width:200px">` + opcionesConMotivo(valoresCristal(C.filter(q => q.tipo === d.tipo), "acabado", t, x), d.acabado, t) + `</select>`) +
+    campoDiv("Composición (mm)", `<select ${at("cri-comp")} style="max-width:260px">` + opcionesConMotivo(C.filter(q => q.tipo === d.tipo && q.acabado === d.acabado)
+      .map(q => [q.codigo, `${q.composicion}${precio(q)}`, motivoCristal(t, x, q, tope)]), d.codigo, t) + `</select>`);
+  if (!movilDiv() && d.sin_precio) h += campoDiv("Precio del proveedor (€/m²)", `<input class="num" type="number" min="0" step="0.01" ${at("cri-precio")} value="${c.precio || ""}">`, "Lo que cobra el proveedor, sin aumentarlo") +
+    `<span class=gris>${c.con_margen || esOpaco(d) ? "" : esc(textoEnergia(d).slice(2))}</span>`;
+  return h;
+}
+function huecoDivHTML(t, x, zona, z, h, total) {
+  const q = z.huecos?.[h.clave] || {}, modo = q.modo || "igual", at = k => `data-div="${zona}|hueco|${h.clave}|${k}"`;
+  const nombre = total === 1 ? "Relleno" : `<span><b>${h.n}</b> · ${sitioDiv(h, total)}</span>`;
+  let s = campoDiv(nombre, `<select ${at("modo")} style="max-width:270px">${opcDiv([["igual", "el mismo cristal del trabajo"], ["relleno", "otro cristal, panel o bichapa"], ["unidad", "una ventana, ventanillo o puerta"]], modo)}</select>`);
+  if (modo === "relleno") s += cristalDivHTML(at, q.cristal, t, x, null);
+  if (modo === "unidad") {
+    const u = q.unidad || {}, tu = tipoActualDe({codigo: u.tipo}), suyos = DATOS.tipos.filter(valeDentro), serie = tu?.serie || t.serie;
+    s += (tu ? "" : `<div class="aviso error">El modelo «${esc(u.tipo)}» no se puede poner aquí: elige otro.</div>`) +
+      campoDiv("Serie", `<select ${at("serie")}>${tu ? "" : `<option value="">— Elige —</option>`}${opcionesSeries(ordenSeries(unicos(suyos.map(y => y.serie))), tu ? serie : "")}</select>`) +
+      campoDiv("Tipo", `<select ${at("tipo")} style="max-width:300px">${opcDiv([...(tu ? [] : [["", "— Elige —"]]), ...suyos.filter(y => y.serie === serie).map(y => [y.codigo, `${y.codigo} · ${y.descripcion}`])], tu?.codigo || "")}</select>`);
+    if (tu) {
+      const dir = directoDiv(t, zona, tu), con = !dir || u.montaje === "marco";
+      s += (dir ? campoDiv("Se monta", `<select ${at("montaje")}>${opcDiv([["directo", "la hoja directa sobre las metopas"], ["marco", "con su propio marco"]], u.montaje || "directo")}</select>`) : "") +
+        (con ? campoDiv("Holgura por lado (mm)", `<input class="num" type="number" min="0" inputmode="numeric" ${at("holgura")} value="${+u.holgura || 0}">`, "Entre el marco de la ventana y las metopas") : "") +
+        (tu.apertura ? campoDiv("Apertura", `<select ${at("apertura")}>${opcDiv([["practicable", "Practicable"], ["oscilo", "Oscilobatiente"], ["exterior", "Apertura exterior"]], u.apertura || "practicable")}</select>`) : "") +
+        (conBisagras(tu) ? campoDiv("Bisagras", `<select ${at("bisagras")}>${opcDiv([["izq", "a la izquierda"], ["der", "a la derecha"]], u.bisagras || "izq")}</select>`) : "") +
+        (conManecilla(tu) ? campoDiv("Manecilla en la hoja", `<select ${at("manecilla")}>${opcDiv([["der", "de la derecha"], ["izq", "de la izquierda"]], u.manecilla || "der")}</select>`) : "") +
+        (conAbre(tu) ? campoDiv("Abre hacia", `<select ${at("abre")}>${opcDiv([["dentro", "dentro"], ["fuera", "fuera"]], u.abre || "dentro")}</select>`) : "") +
+        (llevaCristal(tu) ? cristalDivHTML(at, u.cristal, tu, u, !u.cristal_propio) : "");
+    }
+  }
+  return `<div class="hueco-div" data-hueco-panel="${zona}|${h.clave}" style="border-top:1px dashed #d8c9a8;padding:5px 0">${s}</div>`;
+}
+// x: el trabajo o la pieza añadida (con sus medidas A, B, A1); vacío donde no se puede
+function panelDivision(t, x) {
+  const van = metopasDe(t), zonas = ZONAS_DIV.filter(k => van[k]);
+  if (!zonas.length) return "";
+  const caja = d => `<div class="anexo" data-panel-div style="border-color:#d8c9a8;background:#fdfaf3"><h4 style="color:#7a5a1e;margin:0 0 4px">Metopas, rellenos y ventanillos</h4>${d}</div>`;
+  if (x.forma === "cuadrilatero") return hayDivision(x.division?.hojas) || hayDivision(x.division?.fijo) ? caja(`<div class="aviso">En una descuadrada de 4 lados el programa todavía no calcula metopas: sale sin ellas y PROVISIONAL.</div>`) : "";
+  if (t.clase === "fijo" && (+x.TV || +x.TH)) return caja(`<div class=gris>Este fijo lleva ${+x.TV || 0} travesaño(s) vertical(es) y ${+x.TH || 0} horizontal(es) puestos como antes. Para elegir la metopa y lo que va en cada hueco, pásalos aquí.</div>` +
+    `<button type="button" data-div-pasar>Pasar a metopas a elegir</button>`);
+  return caja(zonas.map(zona => {
+    const z = {...zonaNueva(), ...x.division?.[zona]}, at = k => `data-div="${zona}|${k}"`, num = (k, v, tope = "") => `<input class="num" type="number" min="0"${tope} inputmode="numeric" ${at(k)} value="${v || 0}" style="width:70px">`;
+    const nh = nMetopas(z.nh), nv = nMetopas(z.nv), enh = z.enteras !== "v", lista = van[zona], arriba = zona === "fijo" && t.clase !== "fijo";
+    const inclinado = x.forma === "inclinado";
+    let s = (zonas.length > 1 || t.hojas > 1 ? `<div style="margin:6px 0 2px"><b>${nombreZona(t, zona)}</b></div>` : "") +
+      campoDiv("Metopas horizontales", num("nh", nh, ` max="${MAX_METOPAS}"`)) + campoDiv("Metopas verticales", num("nv", nv, ` max="${MAX_METOPAS}"`));
+    if (arriba && !(+x.A1 > 0)) s += `<div class=gris>Pon el alto del fijo de arriba.</div>`;
+    if (nh || nv) {
+      const puesta = z.metopa || (lista.find(q => q.de_siempre) || lista[0]).codigo;
+      s += campoDiv("Metopa", `<select ${at("metopa")} style="max-width:340px">${lista.map(q => `<option value="${esc(q.codigo)}"${q.codigo === puesta ? " selected" : ""}>${esc(q.texto)}${q.union ? "" : " — unión por confirmar"}</option>`).join("")}</select>`);
+      if (nh && nv && !inclinado) s += campoDiv("Van enteras", `<select ${at("enteras")}>${opcDiv([["h", "las horizontales"], ["v", "las verticales"]], enh ? "h" : "v")}</select>`);
+      const desde = zona === "hojas" ? ["abajo de la hoja", "la izquierda de la hoja"] : arriba ? ["el borde de abajo del hueco del fijo", "el borde izquierdo del hueco del fijo"] : ["abajo del marco", "la izquierda del marco"];
+      const pos = (n, k, nom, de) => !n || inclinado && (k === "pv" || n > 1) ? "" : `<div>${campoDiv(`${nom} (mm, al centro, desde ${de}; 0 = repartida)`, `<span>` + Array.from({length: n}, (_, i) =>
+        `<input class="num" type="number" min="0" inputmode="numeric" ${at(`${k}|${i}`)} value="${+z[k]?.[i] || 0}" style="width:80px"${n > 1 ? ` title="metopa ${i + 1}"` : ""}>`).join(" ") + `</span>`)}</div>`;
+      s += pos(nh, "ph", nh > 1 ? "Alturas de las horizontales, de abajo arriba" : "Altura de la horizontal", desde[0]) +
+           pos(nv, "pv", nv > 1 ? "Distancias de las verticales, de izquierda a derecha" : "Distancia de la vertical", desde[1]);
+      if (nh && nv && !inclinado) {
+        const f = filasDiv(z), orden = f.map((_, i) => i); if (enh) orden.reverse();
+        s += `<div>${campoDiv(enh ? "Verticales en cada franja, de arriba abajo" : "Horizontales en cada franja, de izquierda a derecha", `<span>` + orden.map(i =>
+          `<input class="num" type="number" min="0" max="${MAX_METOPAS}" inputmode="numeric" ${at(`filas|${i}`)} value="${f[i]}" style="width:60px">`).join(" ") + `</span>`)}</div>`;
+      }
+    }
+    if (inclinado) return s + (nh || nv ? `<div class=gris>Con la parte de arriba inclinada, todos los huecos llevan el cristal del trabajo.</div>` : "");
+    if (nh || nv || zona === "fijo") {
+      const {c} = celdasZona(t, x, zona, z);
+      const hs = c?.huecos || celdasDiv({...z, ph: [], pv: []}, 1e5, 1e5, 1).huecos;
+      if (!c && +x.B > 0 && (nh || nv) && !(arriba && !(+x.A1 > 0))) s += `<div class="aviso error">Con estas medidas las metopas no caben o se cruzan: revisa cuántas son y dónde van.</div>`;
+      s += (hs.length > 1 ? `<div style="margin-top:6px"><b>Qué va en cada hueco</b> <span class=gris>(los números del dibujo)</span></div>` : "") +
+        [...hs].sort((a, b) => a.n - b.n).map(h => huecoDivHTML(t, x, zona, z, h, hs.length)).join("");
+    }
+    return s;
+  }).join(""));
+}
+// Un campo del panel cambiado → al dato. Devuelve true si hay que volver a pintar el panel
+function ponerDivision(t, x, ruta, valor) {
+  const [zona, campo, a, b] = ruta.split("|");
+  x.division = x.division || {};
+  const z = x.division[zona] = {...zonaNueva(), ...x.division[zona]}, n = Math.max(0, +String(valor).replace(",", ".") || 0);
+  let pintar = true;
+  if (campo === "nh" || campo === "nv") {
+    if (nMetopas(z[campo]) === nMetopas(n)) return false;
+    z[campo] = nMetopas(n); z.filas = {};
+  }
+  else if (campo === "ph" || campo === "pv") {
+    const l = Array.from({length: Math.max(+a + 1, nMetopas(campo === "ph" ? z.nh : z.nv))}, (_, i) => +z[campo]?.[i] || 0);
+    l[+a] = n; z[campo] = l; pintar = false;
+  }
+  else if (campo === "filas") z.filas = {...z.filas, [a]: nMetopas(n)};
+  else if (campo === "enteras") { z.enteras = valor === "v" ? "v" : "h"; z.filas = {}; z.huecos = {}; }
+  else if (campo === "metopa") z.metopa = valor;
+  else if (campo === "hueco") {
+    z.huecos = {...z.huecos};
+    const h = z.huecos[a] = {...z.huecos[a]};
+    if (b === "modo") {
+      if (valor === "igual") delete z.huecos[a];
+      else {
+        h.modo = valor;
+        if (valor === "relleno" && !h.cristal) { const C = cristalesDiv(), chapa = q => /BICHAPA|BIPANEL/i.test(q.composicion + q.descripcion), l = C.filter(chapa); h.cristal = nuevoCristalDiv(primerCristal(l.length ? l : C, t, x)); }
+        if (valor === "unidad" && !h.unidad) h.unidad = unidadNueva(t);
+      }
+    } else {
+      const u = h.unidad = h.modo === "unidad" ? {...h.unidad} : h.unidad, de = h.modo === "unidad" ? u : h, tu = h.modo === "unidad" ? tipoActualDe({codigo: u.tipo}) : t, C = cristalesDiv();
+      if (!h.unidad) delete h.unidad;
+      const mio = h.modo === "unidad" ? u : x;
+      if (b === "cri-tipo") {
+        if (h.modo === "unidad") u.cristal_propio = valor !== "igual";
+        de.cristal = valor && valor !== "igual" ? nuevoCristalDiv(primerCristal(C.filter(q => q.tipo === valor), tu, mio), de.cristal) : null;
+      }
+      else if (b === "cri-acab") de.cristal = nuevoCristalDiv(primerCristal(C.filter(q => q.tipo === (datosCristal(de.cristal)?.tipo) && q.acabado === valor), tu, mio), de.cristal);
+      else if (b === "cri-comp") de.cristal = nuevoCristalDiv(C.find(q => q.codigo === valor), de.cristal);
+      else if (b === "cri-precio") { ponerPrecioCristal(de.cristal, valor); pintar = false; }
+      else if (b === "serie") {
+        const l = DATOS.tipos.filter(q => q.serie === valor && valeDentro(q));
+        if (l.length) u.tipo = (l.find(q => /-V1P$/.test(q.codigo)) || l.find(q => q.clase === "ventana") || l[0]).codigo;
+      }
+      else if (b === "holgura") { u.holgura = n; pintar = false; }
+      else { u[b] = valor; pintar = ["tipo", "montaje", "apertura", "abre"].includes(b); }
+    }
+  }
+  limpiarDivision(x);
+  return pintar;
+}
+function limpiarDivision(x) {  // sin nada pedido, sin dato: el trabajo queda como los de siempre
+  for (const k of Object.keys(x.division || {})) if (!hayDivision(x.division[k])) delete x.division[k];
+  if (x.division && !Object.keys(x.division).length) delete x.division;
+}
+// Los travesaños de antes (TV, TH, HT) pasados a metopas. m: donde están las medidas (en el móvil, h.medidas)
+function pasarTravesanos(x, m = x) {
+  const {nv, nh, ht} = travFijo({TV: m.TV, TH: m.TH, HT: m.HT});
+  x.division = {...x.division, fijo: {...zonaNueva(), nh: nMetopas(nh), nv: nMetopas(nv), ph: nh === 1 && ht > 0 ? [ht] : []}};
+  for (const k of ["TV", "TH", "HT"]) delete m[k];
+}
+// Al cambiar de modelo: fuera, diciéndolo, lo que el nuevo no admite. rec: lo que se recuerda por si se vuelve
+function ajustarDivision(x, t, rec, dicho) {
+  if (!t?.campos) return;
+  const van = metopasDe(t);
+  if (!x.division && rec.division && Object.keys(rec.division).every(k => van[k])) { x.division = rec.division; rec.division = null; dicho.push("Se vuelven a poner las metopas que habías elegido."); }
+  if (!x.division) return;
+  const no = Object.keys(x.division).filter(k => !van[k] && hayDivision(x.division[k]));
+  if (no.length) {
+    rec.division = JSON.parse(JSON.stringify(x.division));
+    for (const k of no) delete x.division[k];
+    dicho.push(`${t.codigo} no admite metopas en ${no.map(k => k === "hojas" ? "la hoja" : "el fijo").join(" ni en ")}: se quitan (si vuelves al otro modelo, se ponen otra vez).`);
+  }
+  for (const [k, z] of Object.entries(x.division)) if (z.metopa && !van[k]?.some(q => q.codigo === z.metopa)) {
+    dicho.push(`La metopa ${z.metopa} no es de ${t.codigo}: se pone la de su serie.`); z.metopa = "";
+  }
+  limpiarDivision(x);
+}
+// ------ en palabras, para el presupuesto y la hoja de trabajo (con lo que devuelve el cálculo)
+function divisionTexto(t, m, taller) {
+  return ZONAS_DIV.filter(k => m?.division?.[k]?.luz).map(zona => {
+    const z = m.division[zona], {c, a, ox, oy} = celdasZona(t, m, zona, z);
+    if (!c) return "";
+    const donde = zona === "hojas" ? (t.hojas > 1 ? "en cada hoja" : "en la hoja") : t.clase === "fijo" ? "" : "en el fijo de arriba";
+    const hs = [...c.huecos].sort((p, q) => p.n - q.n).map(h => ({...h, d: z.huecos?.[h.clave] || {}}));
+    const cab = c.metopas.length ? `${taller ? `Metopas ${esc(z.metopa)}` : c.metopas.length > 1 ? "Con divisiones interiores" : "Con división interior"}${donde ? " " + donde : ""}: ${esc(z.texto || "")}` : `Relleno ${donde || "del fijo"}`;
+    if (!taller) {  // al cliente, lo distinto y dónde va
+      const otros = hs.filter(h => h.d.modo && h.d.modo !== "igual"), sitio = h => sitioDiv(h, hs.length);
+      return `<div style="margin:3px 0">${cab}${otros.length ? ". " + otros.map(h => `${sitio(h) ? esc(_may1(sitio(h))) + ": " : ""}${esc(h.d.modo === "unidad" ? paraCliente(h.d.texto) : h.d.texto || "")}`).join("; ") : ""}</div>`;
+    }
+    const centro = (eje, k, o) => [...new Set(c.metopas.filter(q => q.eje === eje).map(q => Math.round((q[k] + a / 2 + o) * 10) / 10))].sort((p, q) => p - q);
+    const ref = zona === "hojas" ? "por fuera de la hoja" : t.clase === "fijo" ? "por fuera del marco" : "desde el hueco libre del fijo";
+    const alt = centro("h", "y", oy), dis = centro("v", "x", ox);
+    return `<div style="margin:4px 0"><b>${cab}</b>` + (alt.length ? `<br>Altura al centro, desde abajo ${ref}: <b>${alt.map(mm).join(" · ")}</b> mm` : "") +
+      (dis.length ? `<br>Distancia al centro, desde la izquierda vista por dentro, ${ref}: <b>${dis.map(mm).join(" · ")}</b> mm` : "") +
+      hs.map(h => `<br>${hs.length > 1 ? `Hueco <b>${h.n}</b> (${esc(sitioDiv(h, hs.length))})` : "Hueco"}, libre ${mm(h.d.ancho ?? Math.round(h.w))} × ${mm(h.d.alto ?? Math.round(h.h))}: ${esc(h.d.taller || h.d.texto || "")}`).join("") + `</div>`;
+  }).join("");
+}
+const _may1 = s => s.charAt(0).toUpperCase() + s.slice(1);
+const divisionDoc = (v, taller) => { const p = divisionTexto(v.tipo, v.medidas, taller), as = (v.anexos || []).map((a, i) => { const s = a.desconocido ? "" : divisionTexto(a.tipo, a.medidas, taller); return s && `<div>Pieza ${i + 2}: ${s}</div>`; }).join("");
+  return (p && as || p && v.anexos?.length ? `<div>Pieza 1: ${p}</div>` : p) + as; };
+const divisionCorta = m => ZONAS_DIV.flatMap(k => Object.values(m?.division?.[k]?.huecos || {})).filter(h => h.modo && h.modo !== "igual").sort((a, b) => a.n - b.n)
+  .map(h => `hueco ${h.n}: ${h.unidad?.tipo || h.texto || "sin relleno"}`);
 // Una ventana o puerta dibujada en (x0, y0) a escala k (px por mm). o: {col, fondo, hoja, flecha, ins}
 // Ventanillos AL-7 de apertura superior (17-12-2026, Valentín: «En la AL-7 falta el ventanillo apertura superior con
 // junquillo (hoja 0721) y sin junquillo (hoja 0723)»): bisagras abajo y cierre arriba (18-12-2026). Igual que calculo.apertura_superior.
@@ -114,7 +403,8 @@ function ventanaSVG(tipo, m, x0, y0, k, o) {
     const nm = Math.min(6, Math.max(0, Math.floor(+inf.montantes_fijo || 0))), tv = Math.max(2, 30 * k), sec = w / (nm + 1);
     for (let j = 1; j <= nm; j++)
       s += `<rect x="${x0 + j * sec - tv / 2}" y="${y0}" width="${tv}" height="${a1}" fill="${o.col}" fill-opacity=".35" stroke="${o.col}" data-montante="1"/>`;
-    if (o.textos) {
+    if (hayDivision(m.division?.fijo)) s += divisionSVG(tipo, m, "fijo", x0 + 2, y0 + 2, Math.max(0, w - 4), Math.max(0, a1 - 4), k, o);  // 28-12-2026
+    else if (o.textos) {
       // el cálculo no saca el cristal del fijo de arriba: el aviso también junto al dibujo (no está en el precio)
       const sinMedir = inf.fijo_sin_medir, dos = sinMedir && a1 >= 24, fs = Math.max(7, Math.min(11, (sec - 6) / 9.5));
       s += `<text x="${x0 + sec / 2}" y="${y0 + a1 / 2 + (dos ? -2 : 4)}" text-anchor="middle" fill="#666"${sinMedir && !dos ? ` font-size="${Math.max(7, Math.min(11, (sec - 6) / 11))}"` : ""}>fijo${sinMedir && !dos ? " · cristal sin medir" : ""}</text>` +
@@ -347,6 +637,11 @@ function ventanaSVG(tipo, m, x0, y0, k, o) {
     if (o.textos) s += `<text x="${x0 + w / 2}" y="${y0 + h / 2 + 4}" text-anchor="middle" fill="#666">techo de ${n} módulo${n > 1 ? "s" : ""} (visto desde arriba)</text>`;
     return s;
   }
+  const partido = (zona, x, y, aw, ah) => m.division?.[zona] ? divisionSVG(tipo, m, zona, x, y, Math.max(0, aw), Math.max(0, ah), k, o) : "";
+  if (tipo.clase === "fijo" && hayDivision(m.division?.fijo)) {  // metopas, rellenos y ventanillos (28-12-2026)
+    s += `<rect x="${x0 + d}" y="${y0 + d}" width="${Math.max(0, w - 2 * d)}" height="${Math.max(0, h - 2 * d)}" fill="none" stroke="${o.hoja}"/>` + partido("fijo", x0 + d, y0 + d, w - 2 * d, h - 2 * d);
+    return s;
+  }
   if (tipo.clase === "fijo" && (travFijo(m).nv || travFijo(m).nh)) {  // fijo con travesaños (16-12-2026)
     s += `<rect x="${x0 + d}" y="${y0 + d}" width="${Math.max(0, w - 2 * d)}" height="${Math.max(0, h - 2 * d)}" fill="none" stroke="${o.hoja}"/>` +
          travesanosSVG(m, x0, y0 + h, w, () => y0 + d, d, k, o);
@@ -377,7 +672,8 @@ function ventanaSVG(tipo, m, x0, y0, k, o) {
   const n = Math.max(1, conN ? (+m.N || 2) : tipo.hojas), hw = w / n, yi = y0 + a1, hh = h - a1;
   for (let i = 0; i < n; i++) {
     const x = x0 + i * hw;
-    s += `<rect x="${x + d}" y="${yi + d}" width="${Math.max(0, hw - 2 * d)}" height="${Math.max(0, hh - 2 * d)}" fill="${/-TL1$/.test(tipo.codigo) ? "#dcd6cb" : "none"}" stroke="${o.hoja}"/>`;  // tapaluz: chapa
+    s += `<rect x="${x + d}" y="${yi + d}" width="${Math.max(0, hw - 2 * d)}" height="${Math.max(0, hh - 2 * d)}" fill="${/-TL1$/.test(tipo.codigo) ? "#dcd6cb" : "none"}" stroke="${o.hoja}"/>` +  // tapaluz: chapa
+      partido("hojas", x + d, yi + d, hw - 2 * d, hh - 2 * d);
     // AL13 y AL14 de lamas (21 y 22-12-2026): trama simbólica, para no dar a entender cuántas lamas lleva
     if (inf.lamas) s += tramaLamas(x + d, yi + d, hw - 2 * d, hh - 2 * d);
     if (tipo.clase === "corredera") {
@@ -405,6 +701,7 @@ function ventanaSVG(tipo, m, x0, y0, k, o) {
       const izq = n === 1 ? m.bisagras !== "der" : i % 2 === 0;
       const bis = izq ? x + d : x + hw - d, otro = izq ? x + hw - d : x + d;
       s += `<polyline points="${bis},${yi + d} ${otro},${yi + hh / 2} ${bis},${yi + hh - d}" fill="none" stroke="${o.triangulo}" stroke-dasharray="4 3"/>`;
+      if (oscila(tipo, m, n, i)) s += `<polyline points="${x + d},${yi + hh - d} ${x + hw / 2},${yi + d} ${x + hw - d},${yi + hh - d}" fill="none" stroke="${o.triangulo}" stroke-dasharray="4 3" data-oscila="1"/>`;
       // Bisagras (11-12-2026, Valentín: «quiero que en las puertas y ventanas se dibujen las bisagras»): en el lado de
       // las bisagras, tantas como pone el cálculo: puertas 3 por hoja; ventanas 2 por hoja; hojas del medio (3 o más
       // hojas) 2 hasta 1,50 m de alto y 1 más cada 25 cm (Gustavo, 07-12-2026). Las de vaivén no llevan (pivotes).
@@ -428,9 +725,8 @@ function ventanaSVG(tipo, m, x0, y0, k, o) {
       // Manecilla (Valentín, 04-12-2026: «quiero que me pinte la manecilla en puerta»): en el lado
       // contrario a las bisagras; en las de varias hojas, una por cada pareja de hojas, en la de la
       // derecha o la de la izquierda según «Manecilla en la hoja» (y en la última si son impares).
-      const par = i % 2 === 0 ? i + 1 : i - 1, conPar = par < n;
       const puertaM = tipo.clase === "puerta" || tipo.clase === "vaivén";
-      if ((o.vista !== "fuera" || puertaM) && (n === 1 || !conPar || (m.manecilla === "izq" ? i < par : i > par))) {
+      if ((o.vista !== "fuera" || puertaM) && hojaConManecilla(m, n, i)) {
         const e = o.textos ? 1 : 0.6, puerta = puertaM;
         const ym = puerta ? Math.max(yi + hh * 0.3, yi + hh - 1050 * k) : yi + hh / 2;   // puerta: a 1,05 m del suelo
         const xm = izq ? x + hw - d - 6 * e : x + d + 6 * e, dir = izq ? -1 : 1;           // la palanca mira a las bisagras
@@ -452,8 +748,12 @@ function ventanaSVG(tipo, m, x0, y0, k, o) {
     const txt = tipo.clase === "vaivén" ? "abre a los dos lados"
       : (m.apertura === "oscilo" && tipo.apertura ? "oscilobatiente, " : "") + "abre hacia " + (fuera ? "fuera" : "dentro");
     const fs = Math.max(8, Math.min(12, (w - 2 * d) / (txt.length * 0.56))), ty = aperturaSuperior(tipo) ? yi + hh * 0.62 : yi + hh - d - Math.max(6, 0.5 * fs);  // ventanillo: arriba va el cierre y abajo las bisagras
-    s += `<text x="${x0 + w / 2}" y="${ty}" text-anchor="middle" font-size="${fs}" font-weight="600" fill="${fuera ? "#b5651d" : "#1f4e79"}"` +
-         ` stroke="#fff" stroke-width="3" paint-order="stroke">${txt}</text>`;
+    const rotulo = (t, y, f) => `<text x="${x0 + w / 2}" y="${y}" text-anchor="middle" font-size="${f}" font-weight="600" fill="${fuera ? "#b5651d" : "#1f4e79"}"` +
+         ` stroke="#fff" stroke-width="3" paint-order="stroke">${t}</text>`;
+    // «oscilobatiente, abre hacia dentro» no cabía en las ventanas pequeñas y salía apretado (28-12-2026, fotos de Valentín): en dos líneas
+    const lineas = txt.split(", "), f2 = Math.max(8, Math.min(12, (w - 2 * d) / (Math.max(...lineas.map(t => t.length)) * 0.56)));
+    if (lineas.length > 1 && fs < 11 && hh > 4 * f2) lineas.forEach((t, j) => { s += rotulo(t, yi + hh - d - 6 - (lineas.length - 1 - j) * (f2 + 1), f2); });
+    else s += rotulo(txt, ty, fs);
     // Ventanillos AL7-V1P / V1OS (21-12-2026, informe Revision_dibujos): la silueta es igual; se dice qué hoja lleva
     if (aperturaSuperior(tipo) && inf.hoja) {
       const hj = m.hoja || inf.hoja, inc = m.hoja && m.hoja !== inf.hoja ? /junquillo incorporado/.test((tipoActualDe(tipo)?.perfiles_hoja || []).find(x => x.codigo === m.hoja)?.texto || "") || !!m.hoja_inc : !inf.con_junquillo;
@@ -474,7 +774,7 @@ function ventanaSVG(tipo, m, x0, y0, k, o) {
 // Va por fuera del contorno de verdad del conjunto (con las piezas añadidas; Valentín, 05-12-2026, con
 // una foto: «me dibujó los tapajuntas mal», cuando el conjunto no es un rectángulo). «Arriba» son todos
 // los tramos del contorno que miran hacia arriba, etc. El tapajuntas monta 10 mm sobre el perfil (norma de
-// Polco, 11-12-2026): los cortes los saca calculo.py (esquina hacia fuera + ancho − 10; hacia dentro + 10; recto
+// Polco, 11-12-2026; el 1461, nada: 29-12-2026): los cortes los saca calculo.py (esquina hacia fuera + ancho − 10; hacia dentro + 10; recto
 // si el tramo de al lado no lleva). El dibujo lo pone por fuera del marco, sin el solape.
 // Igual que calculo.contorno_tapajuntas (que saca los cortes).
 const LADOS_TJ = [["arriba", "Arriba"], ["abajo", "Abajo"], ["izquierda", "Izquierda"], ["derecha", "Derecha"]];
@@ -938,6 +1238,11 @@ function cuadPartes(P, n) {
   const pb = f => [P[0][0] + f * (P[1][0] - P[0][0]), P[0][1] + f * (P[1][1] - P[0][1])], pt = f => [P[3][0] + f * (P[2][0] - P[3][0]), P[3][1] + f * (P[2][1] - P[3][1])];
   return Array.from({length: n}, (_, k) => [pb(k / n), pb((k + 1) / n), pt((k + 1) / n), pt(k / n)]);
 }
+// Oscilobatiente (28-12-2026, Valentín: «debería verse su simbología de apertura para diferenciarla de la abatible normal»):
+// además del triángulo de lado, otro con la punta arriba y los picos en las esquinas de abajo. Solo en la hoja que lleva la
+// manecilla, que es la que oscila (en 2 hojas, la otra solo abre de lado).
+const hojaConManecilla = (m, n, i) => { const par = i % 2 === 0 ? i + 1 : i - 1; return n === 1 || par >= n || (m.manecilla === "izq" ? i < par : i > par); };
+const oscila = (tipo, m, n, i) => !!tipo.apertura && m.apertura === "oscilo" && hojaConManecilla(m, n, i);
 // El dibujo: marco, hojas (triángulo, bisagras y manecilla sobre los lados torcidos), los 4 lados por fuera y los 4 ángulos
 function cuadSVG(tipo, m, ancho = 340, vista = "", mini = false, alto = 260) {
   const f = formaCuad(m);
@@ -956,7 +1261,7 @@ function cuadSVG(tipo, m, ancho = 340, vista = "", mini = false, alto = 260) {
   const cj = cajaTJ(c0, otros.concat(mtAct)), k = escala(cj);
   // Cotas: por fuera con el tapajuntas en la vista donde se ve, y debajo el hueco (norma del 18-12-2026)
   const tjAct = tramosV.filter(t => t.activo), pTJ = tjAct.length ? (DATOS?.tapajuntas || []).find(x => x.codigo === m.tapajuntas.perfil) : null;
-  const solTJ = pTJ && pTJ.grapa ? ({standard: 10, minima: 4}[m.tapajuntas.grapa || pTJ.grapa] ?? 10) : 10;
+  const solTJ = pTJ && pTJ.grapa ? ({standard: 10, minima: 4}[m.tapajuntas.grapa || pTJ.grapa] ?? 10) : pTJ?.solape ?? 10;
   const sale = LADOS_FIG.map(l => Math.max(0, tjAct.some(t => t.lado === l) && pTJ?.ancho > solTJ ? pTJ.ancho - solTJ : 0, mt.info?.dato ? mtAct.find(t => t.lado === l)?.w || 0 : 0));
   const conFuera = sale.some(x => x > 0), sinDato = (mtAct.length && !mt.info.dato) || (tjAct.length && !(pTJ?.ancho > solTJ));
   const notas = [];
@@ -990,6 +1295,7 @@ function cuadSVG(tipo, m, ancho = 340, vista = "", mini = false, alto = 260) {
     const mid = (a, b, t = 0.5) => [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])];
     const punta = mid(otro[0], otro[1]);
     if (tipo.clase !== "vaivén") s += `<polyline points="${pts([bisL[0], punta, bisL[1]])}" fill="none" stroke="${tri}" stroke-dasharray="4 3"/>`;
+    if (oscila(tipo, m, n, i)) s += `<polyline points="${pts([H1[0], mid(H1[3], H1[2]), H1[1]])}" fill="none" stroke="${tri}" stroke-dasharray="4 3" data-oscila="1"/>`;
     const seVen = !vista || (vista === "fuera") === abreFuera;
     if (tipo.clase !== "vaivén" && seVen) {
       const nb = tipo.clase === "puerta" ? 3 : 2, e = mini ? 0.6 : 1;
@@ -998,8 +1304,8 @@ function cuadSVG(tipo, m, ancho = 340, vista = "", mini = false, alto = 260) {
         s += `<rect x="${c[0] - 2.5 * e}" y="${c[1] - 8 * e}" width="${5 * e}" height="${16 * e}" rx="${1.2 * e}" fill="${col}" fill-opacity=".85"/>`;
       }
     }
-    const par = i % 2 === 0 ? i + 1 : i - 1, conPar = par < n, puertaM = tipo.clase !== "ventana";
-    if ((vista !== "fuera" || puertaM) && (n === 1 || !conPar || (m.manecilla === "izq" ? i < par : i > par))) {
+    const puertaM = tipo.clase !== "ventana";
+    if ((vista !== "fuera" || puertaM) && hojaConManecilla(m, n, i)) {
       const e = mini ? 0.6 : 1, alt = Math.hypot(otro[1][0] - otro[0][0], otro[1][1] - otro[0][1]);
       const t = puertaM && tipo.clase === "puerta" ? Math.min(0.7, 1050 / Math.max(1, alt)) : 0.5;
       const c = T(izq ? mid(otro[0], otro[1], t) : mid(otro[1], otro[0], t)), dir = izq ? -1 : 1;
@@ -1171,10 +1477,10 @@ function dibujo(tipo, m, ancho = 340, anexos = [], puntos = false, vista = "", m
   // Cotas por fuera con el tapajuntas (18-12-2026, Valentín: «quiero que en la vista que sale el tapajuntas salgan las
   // medidas exteriores con tapajuntas incluido»): en la vista donde se ve el tapajuntas (del marco o puesto aparte) las
   // líneas de cota van de borde a borde por fuera y debajo pone «hueco: B × A». El tapajuntas aparte sale por fuera su
-  // ancho menos lo que monta sobre el perfil (10 mm; grapa mínima 4, como calculo.solape_tj). Sin medida conocida, las
+  // ancho menos lo que monta sobre el perfil (10 mm; grapa mínima 4; el 1461, nada: calculo.solape_tj). Sin medida conocida, las
   // cotas siguen con el hueco y «tapajuntas: medida por confirmar».
   const tjAct = tramosV.filter(t => t.activo), pTJ = tjAct.length ? (DATOS?.tapajuntas || []).find(x => x.codigo === m.tapajuntas.perfil) : null;
-  const solTJ = pTJ && pTJ.grapa ? ({standard: 10, minima: 4}[m.tapajuntas.grapa || pTJ.grapa] ?? 10) : 10;
+  const solTJ = pTJ && pTJ.grapa ? ({standard: 10, minima: 4}[m.tapajuntas.grapa || pTJ.grapa] ?? 10) : pTJ?.solape ?? 10;
   const tjFuera = pTJ && pTJ.ancho > solTJ ? tramosTJ(c.piezas, {...ladosTJ(m), w: pTJ.ancho - solTJ}).filter(t => t.activo) : [];
   const sinDato = (mtVAct.length && mtV.info && !mtV.info.dato) || (tjAct.length && !tjFuera.length);
   const conFuera = (mtV.info?.dato ? mtVAct : []).concat(tjFuera);
@@ -1421,6 +1727,7 @@ function ajustarCampos(x, t, asi, rec) {
   if (x.marco_inferior && !marcosInf(t).some(q => q.codigo === x.marco_inferior) && !igual("marco_inferior")) {
     dicho.push(`${x.marco_inferior === "umbral" ? "El umbral bajo" : "El marco inferior"} no se puede poner en ${t.codigo}: se quita.`); ponerMarcoInf(x, "");
   }
+  ajustarDivision(x, t, rec, dicho);  // metopas y rellenos por hueco (28-12-2026)
   // cristal
   if (x.cristal && !pideCristal(t, x) && !mismoCristal) {
     rec.cristal = x.cristal; x.cristal = null;
@@ -1463,4 +1770,5 @@ function limpiarPieza(a, t) {
   if (t?.clase !== "fijo") for (const q of ["TV", "TH", "HT"]) delete a[q];
   if (!marcosInf(t).some(q => q.codigo === a.marco_inferior)) delete a.marco_inferior;
   if (!llevaCristal(t)) { a.cristal_propio = false; a.cristal = null; }
+  ajustarDivision(a, t, {}, []);
 }

@@ -283,6 +283,7 @@ function textoMedidas(h) {
   if (h.forma === "cuadrilatero") s += ` (descuadrada: abajo ${m.LAB || "?"}, der. ${m.LDE || "?"}, arriba ${m.LAR || "?"}, izq. ${m.LIZ || "?"}; ángulos ${["GAI", "GAD", "GRD", "GRI"].map(k => m[k] ? m[k] + "°" : "?").join(", ")})`;
   if (h.forma === "descuadrado") s += ` (fuera de escuadra: ancho ${m.BA || "?"}/${m.BB || "?"}, alto ${m.AI || "?"}/${m.AD || "?"})`;
   if (t?.clase === "fijo" && (+m.TV || +m.TH)) s += ` · ${+m.TV || 0} trav. vert. y ${+m.TH || 0} horiz.`;
+  if (h.division) for (const z of Object.values(h.division)) if (hayDivision(z)) s += ` · ${[[nMetopas(z.nh), "horizontal", "es"], [nMetopas(z.nv), "vertical", "es"]].filter(q => q[0]).map(q => `${q[0]} metopa${q[0] > 1 ? "s" : ""} ${q[1]}${q[0] > 1 ? q[2] : ""}`).join(" y ") || "otro relleno"}`;
   return s;
 }
 function fecha(iso) { const d = new Date(iso); return d.toLocaleDateString("es-ES") + " " + d.toLocaleTimeString("es-ES", {hour: "2-digit", minute: "2-digit"}); }
@@ -641,7 +642,7 @@ function pintarAjena() {
     const caja = document.querySelector(`[data-dib-ajeno="${i}"]`), t = tipoDe(h.tipo);
     if (!caja || !t || t.clase === "herrajes") return;
     try {
-      actual = {...h.medidas, forma: h.forma, bisagras: h.bisagras, manecilla: h.manecilla, abre: h.abre, apertura: h.apertura, tapajuntas: h.tapajuntas, enmarcado: h.enmarcado, marco: h.marco, hoja: h.hoja, fijo_lado: h.fijo_lado, marco_inferior: h.marco_inferior};
+      actual = {...h.medidas, division: h.division, cristal: h.cristal, forma: h.forma, bisagras: h.bisagras, manecilla: h.manecilla, abre: h.abre, apertura: h.apertura, tapajuntas: h.tapajuntas, enmarcado: h.enmarcado, marco: h.marco, hoja: h.hoja, fijo_lado: h.fijo_lado, marco_inferior: h.marco_inferior};
       const anexos = (h.anexos || []).map(a => ({tipo: tipoDe(a.tipo) || tipoDesconocido(a.tipo), m: a, donde: a.donde, junto: a.junto, alinear: a.alinear}));
       caja.innerHTML = dibujoVistas(t, actual, Math.min(560, caja.clientWidth || 340) / 2 + 20, anexos) || "";
     } catch { caja.innerHTML = ""; }
@@ -1499,7 +1500,8 @@ function camposMedidas(t, x, pre, forma = "") {
     (ms.length ? `<div class="fila">${ms.slice(0, 2).map(campo).join("")}</div>` : "") + ms.slice(2).map(campo).join("") +
     (!pre && esEscalera(t) ? `<div><label>o la inclinación (grados)</label><input class="num" type="number" min="0" max="80" step="0.1" inputmode="decimal" data-grados placeholder="°"></div>` : "") +
     // travesaños dentro del fijo (16-12-2026, como en el ordenador)
-    (t?.clase === "fijo" ? `<div class="fila">${campoT("TV", "Travesaños verticales")}${campoT("TH", "Travesaños horizontales")}</div>` +
+    // solo en los que ya los llevan o donde no hay metopas a elegir: lo de ahora es panelDivision (28-12-2026)
+    (t?.clase === "fijo" && (+x.TV > 0 || +x.TH > 0 || !metopasDe(t).fijo) ? `<div class="fila">${campoT("TV", "Travesaños verticales")}${campoT("TH", "Travesaños horizontales")}</div>` +
       `<div data-solo-un-th="${pre}"${+x.TH === 1 ? "" : " hidden"}>${campoT("HT", "Altura del horizontal, al centro desde abajo (mm; vacío = en medio)")}</div>` +  // solo cuenta con uno
       `<div class="gris">Un cristal por hueco; los horizontales enteros y los verticales entre ellos.</div>` +
       (t.campos?.travesanos === false ? `<div class="gris" style="color:#c00">Este fijo no admite travesaños en el programa: si se ponen, se calcula sin ellos y sale PROVISIONAL.</div>` : "") : "");
@@ -1570,7 +1572,7 @@ function pintarHueco() {
         (h.tipo === "AL19RPT-C2R" ? `<label class="casilla"><input type="checkbox" data-k="viento_ok"${h.viento_ok ? " checked" : ""}> Viento comprobado</label><div class="gris">${esc(DATOS.viento || "")}</div>` : "") +
         (con_cristal ? camposCristal(h.cristal, "", false, false, t, h) + (llevaReticula(t, h) || h.reticula?.ancho ? camposReticula(h.reticula, DATOS.colores) : "") +
           (conJunquillo ? `<label>Junquillo</label><select data-k="junquillo">${opc(opcionesJunquillo(t, h), h.junquillo)}</select>` : "") : "") +
-        `</div>`;
+        `<div data-div-de="">${panelDivision(t, {...h, ...h.medidas})}</div></div>`;  // metopas, rellenos y ventanillos (28-12-2026)
     }
     // 3 · lo que se añade
     if (piezas || enm) {
@@ -1589,7 +1591,7 @@ function pintarHueco() {
             camposSentido(ta, a, pre) + camposMedidas(ta, a, pre) +
             `<label>Alineada por</label><select data-k="${pre}alinear">${opc(lateral ? [["arriba", "arriba"], ["abajo", "abajo (suelo)"]] : [["izquierda", "la izquierda"], ["derecha", "la derecha"]], a.alinear)}</select>` +
             `<label>Perfil de unión</label><select data-k="${pre}union">${opc([["", "— sin perfil de unión —"], ...(DATOS.perfiles_union || []).map(p => [p.codigo, `${p.codigo} · ${p.descripcion}`])], a.union || "")}</select>` +
-            (llevaCristal(ta) || (a.cristal_propio && a.cristal) ? camposCristal(a.cristal, pre, true, a.cristal_propio, ta, a) : "") + `</div>`;
+            (llevaCristal(ta) || (a.cristal_propio && a.cristal) ? camposCristal(a.cristal, pre, true, a.cristal_propio, ta, a) : "") + `<div data-div-de="${i}">${panelDivision(ta, a)}</div></div>`;
         }).join("");
         html += `<button type="button" class="boton claro" id="b-pieza">＋ Añadir otra ventana o puerta pegada</button>`;
         if (h.tapajuntas) {
@@ -1693,7 +1695,7 @@ function pintarHueco() {
     if (h.tapajuntas?.auto) tramosHueco();  // antes de dibujar: en las puertas, sin el de abajo
     const caja = $("#dib"); if (!caja || caja.hidden) return;
     const t = tipoDe(h.tipo);
-    actual = {...h.medidas, forma: h.forma, bisagras: h.bisagras, manecilla: h.manecilla, abre: h.abre, apertura: h.apertura, tapajuntas: h.tapajuntas, enmarcado: h.enmarcado, marco: h.marco, hoja: h.hoja, fijo_lado: h.fijo_lado, marco_inferior: h.marco_inferior};
+    actual = {...h.medidas, division: h.division, cristal: h.cristal, forma: h.forma, bisagras: h.bisagras, manecilla: h.manecilla, abre: h.abre, apertura: h.apertura, tapajuntas: h.tapajuntas, enmarcado: h.enmarcado, marco: h.marco, hoja: h.hoja, fijo_lado: h.fijo_lado, marco_inferior: h.marco_inferior};
     const anexos = (h.anexos || []).map(a => ({tipo: tipoDe(a.tipo) || tipoDesconocido(a.tipo), m: a, donde: a.donde, junto: a.junto, alinear: a.alinear}));
     let svg = "";
     try { svg = dibujoVistas(t, actual, Math.min(560, caja.clientWidth || 340) / 2 + 20, anexos); } catch (e) { svg = ""; }
@@ -1807,6 +1809,12 @@ function pintarHueco() {
     });
     if (h.forma === "cuadrilatero") cuadEnlazar($("#cuad-esquema"), h.medidas);  // antes que lo de abajo: primero cuadra, luego se apunta
     document.querySelectorAll("[data-k]").forEach(enlazar);
+    // metopas, rellenos y ventanillos (28-12-2026)
+    document.querySelectorAll("[data-div-de]").forEach(caja => {
+      const x = caja.dataset.divDe === "" ? h : h.anexos[+caja.dataset.divDe];
+      caja.querySelectorAll("[data-div]").forEach(el => el.onchange = () => { tocado = true; ponerDivision(tipoDe(x.tipo), x, el.dataset.div, el.value); dibujar(); });
+      const b = caja.querySelector("[data-div-pasar]"); if (b) b.onclick = () => { tocado = true; pasarTravesanos(x, x === h ? h.medidas : x); dibujar(); };
+    });
     enlazarGrados(document.body, k => document.querySelector(`[data-k="m.${k}"]`));  // escalera: desnivel en grados (11-12-2026)
     document.querySelectorAll("[data-quitar-anexo]").forEach(b => b.onclick = () => {
       const n = +b.dataset.quitarAnexo + 1, quitada = h.anexos[n - 1];
